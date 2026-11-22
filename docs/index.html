@@ -115,19 +115,18 @@
         <div id="book-viewport" class="book-viewport">
           <div id="book-pan-layer" class="book-pan-layer">
             <div id="book-cover-frame" class="book-cover-frame is-cover">
-              <div id="stack-left" class="paper-stack paper-stack-left hidden"></div>
-              <div id="book-container" class="book-container single-cover">
+              <div id="stack-left" class="paper-stack paper-stack-left hidden" aria-hidden="true"></div>
+              <div id="book-container" class="book-container is-single-spread">
                 <!-- Left Page -->
-                <div id="page-left-slot" class="page-slot page-left hidden">
+                <div id="page-left-slot" class="page-slot page-left empty-slot">
                   <img id="img-left" alt="Left page" draggable="false" />
                   <div id="pins-left" class="pins-layer"></div>
-                  <div class="page-shadow-left"></div>
-                  <div class="corner-curl corner-curl-left"></div>
+                  <div class="page-shadow-left" aria-hidden="true"></div>
                   <div class="click-zone click-zone-left" title="Previous page (or drag)"></div>
                 </div>
 
                 <!-- Spine -->
-                <div id="book-spine" class="book-spine hidden">
+                <div id="book-spine" class="book-spine is-spine-hidden" aria-hidden="true">
                   <div class="spine-ribbon"></div>
                 </div>
 
@@ -135,30 +134,17 @@
                 <div id="page-right-slot" class="page-slot page-right">
                   <img id="img-right" alt="Right page" draggable="false" />
                   <div id="pins-right" class="pins-layer"></div>
-                  <div class="page-shadow-right"></div>
-                  <div class="corner-curl corner-curl-right"></div>
+                  <div class="page-shadow-right" aria-hidden="true"></div>
                   <div class="click-zone click-zone-right" title="Next page (or drag)"></div>
                 </div>
 
-                <!-- Cast shadow beneath turning leaf -->
-                <div id="flip-drop-shadow" class="flip-drop-shadow hidden"></div>
+                <!-- Ground contact shadow modulated during turns -->
+                <div id="flip-drop-shadow" class="flip-drop-shadow" aria-hidden="true"></div>
 
                 <!-- Real-Time Conical Paper-Fold Canvas Overlay -->
-                <canvas id="fold-canvas" class="fold-canvas hidden"></canvas>
-
-                <!-- 3D Flip Animation Leaf -->
-                <div id="flip-leaf" class="flip-leaf hidden">
-                  <div class="flip-face flip-front">
-                    <img id="flip-front-img" alt="" draggable="false" />
-                    <div id="flip-front-shade" class="flip-shade"></div>
-                  </div>
-                  <div class="flip-face flip-back">
-                    <img id="flip-back-img" alt="" draggable="false" />
-                    <div id="flip-back-shade" class="flip-shade"></div>
-                  </div>
-                </div>
+                <canvas id="fold-canvas" class="fold-canvas hidden" aria-hidden="true"></canvas>
               </div>
-              <div id="stack-right" class="paper-stack paper-stack-right"></div>
+              <div id="stack-right" class="paper-stack paper-stack-right" aria-hidden="true"></div>
             </div>
           </div>
         </div>
