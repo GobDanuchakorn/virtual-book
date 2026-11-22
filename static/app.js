@@ -46,8 +46,12 @@
     return window.innerWidth < 820;
   }
 
+  function isSameSpread(a, b) {
+    return Boolean(a && b && a.left === b.left && a.right === b.right);
+  }
+
   function getSpreadForPage(pageNum, total) {
-    if (total <= 0) return { left: null, right: null };
+    if (total <= 0) return { left: null, right: null, single: true };
     const p = Math.max(1, Math.min(pageNum, total));
     if (isSingleMode()) {
       return { left: null, right: p, single: true };
@@ -63,8 +67,8 @@
     return { left, right, single: right === null };
   }
 
-  function playFlipSound() {
-    if (!state.soundEnabled) return;
+  function playFlipSound(intensity = 1) {
+    if (!state.soundEnabled || prefersReducedMotion()) return;
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) return;
@@ -72,13 +76,21 @@
       const ctx = state.audioCtx;
       if (ctx.state === "suspended") ctx.resume();
 
-      const duration = 0.15;
+      const now = ctx.currentTime;
+      const gainScale = Math.max(0.45, Math.min(1.15, intensity));
+
+      // Layer 1: Warm 170gsm cotton-linen paper fiber rustle
+      const dur = 0.165;
       const sampleRate = ctx.sampleRate;
-      const buffer = ctx.createBuffer(1, sampleRate * duration, sampleRate);
+      const buffer = ctx.createBuffer(1, Math.floor(sampleRate * dur), sampleRate);
       const data = buffer.getChannelData(0);
+      let pink = 0;
       for (let i = 0; i < data.length; i++) {
-        const env = Math.sin((i / data.length) * Math.PI);
-        data[i] = (Math.random() * 2 - 1) * env * 0.2;
+        const t = i / data.length;
+        const white = Math.random() * 2 - 1;
+        pink = 0.82 * pink + 0.18 * white;
+        const env = Math.pow(Math.sin(t * Math.PI), 0.75) * (1 - 0.35 * t);
+        data[i] = pink * env * 0.28 * gainScale;
       }
 
       const noise = ctx.createBufferSource();
@@ -86,15 +98,29 @@
 
       const filter = ctx.createBiquadFilter();
       filter.type = "bandpass";
-      filter.frequency.setValueAtTime(1450, ctx.currentTime);
-      filter.frequency.exponentialRampToValueAtTime(520, ctx.currentTime + duration);
-      filter.Q.value = 1.1;
+      filter.frequency.setValueAtTime(1680, now);
+      filter.frequency.exponentialRampToValueAtTime(440, now + dur);
+      filter.Q.value = 0.95;
 
       noise.connect(filter);
       filter.connect(ctx.destination);
-      noise.start();
+      noise.start(now);
+
+      // Layer 2: Subtle air-cushion settle whisper near page landing
+      const settleOsc = ctx.createOscillator();
+      const settleGain = ctx.createGain();
+      settleOsc.type = "sine";
+      settleOsc.frequency.setValueAtTime(135, now + 0.09);
+      settleOsc.frequency.exponentialRampToValueAtTime(58, now + 0.21);
+      settleGain.gain.setValueAtTime(0.0001, now + 0.09);
+      settleGain.gain.linearRampToValueAtTime(0.018 * gainScale, now + 0.115);
+      settleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      settleOsc.connect(settleGain);
+      settleGain.connect(ctx.destination);
+      settleOsc.start(now + 0.09);
+      settleOsc.stop(now + 0.23);
     } catch {
-      // Ignore audio restrictions
+      // Ignore browser autoplay restrictions
     }
   }
 
@@ -149,6 +175,39 @@
       return;
     }
     applyZoomTransform();
+  }
+
+  function syncHardcoverBoard(spread, flipAmount = 0) {
+    const coverFrame = el("book-cover-frame");
+    const dropShadow = el("flip-drop-shadow");
+    const singleMobile = isSingleMode();
+
+    let boardLeft = "0%";
+    let boardRight = "0%";
+    let shadowLeft = "4%";
+    let shadowRight = "4%";
+
+    if (!singleMobile) {
+      if (!spread.left && spread.right) {
+        boardLeft = "50%";
+        shadowLeft = "52%";
+      } else if (spread.left && !spread.right) {
+        boardRight = "50%";
+        shadowRight = "52%";
+      }
+    }
+
+    coverFrame.style.setProperty("--board-left", boardLeft);
+    coverFrame.style.setProperty("--board-right", boardRight);
+    coverFrame.style.setProperty("--board-opacity", "1");
+
+    if (dropShadow) {
+      dropShadow.classList.remove("hidden");
+      dropShadow.style.setProperty("--shadow-left", shadowLeft);
+      dropShadow.style.setProperty("--shadow-right", shadowRight);
+      dropShadow.style.setProperty("--shadow-scale", (1 - flipAmount * 0.1).toFixed(3));
+      dropShadow.style.setProperty("--shadow-alpha", (0.88 - flipAmount * 0.24).toFixed(3));
+    }
   }
 
   function updatePaperStacks(spread, total) {
@@ -224,6 +283,40 @@
     return 0;
   }
 
+  function getNextTargetPage() {
+    if (!state.book) return 1;
+    const total = state.book.page_count;
+    if (isSingleMode()) return Math.min(total, state.currentPage + 1);
+    const curSpread = getSpreadForPage(state.currentPage, total);
+    if (!curSpread.right) return state.currentPage;
+    return Math.min(total, curSpread.right + 1);
+  }
+
+  function getPrevTargetPage() {
+    if (!state.book) return 1;
+    const total = state.book.page_count;
+    if (isSingleMode()) return Math.max(1, state.currentPage - 1);
+    const curSpread = getSpreadForPage(state.currentPage, total);
+    if (!curSpread.left) return state.currentPage;
+    return Math.max(1, curSpread.left - 1);
+  }
+
+  function canTurnNext() {
+    if (!state.book) return false;
+    const total = state.book.page_count;
+    const cur = getSpreadForPage(state.currentPage, total);
+    const nxt = getSpreadForPage(getNextTargetPage(), total);
+    return !isSameSpread(cur, nxt);
+  }
+
+  function canTurnPrev() {
+    if (!state.book) return false;
+    const total = state.book.page_count;
+    const cur = getSpreadForPage(state.currentPage, total);
+    const prv = getSpreadForPage(getPrevTargetPage(), total);
+    return !isSameSpread(cur, prv);
+  }
+
   function renderBookSpread() {
     if (!state.book) return;
     const total = state.book.page_count;
@@ -238,8 +331,11 @@
     const imgRight = el("img-right");
 
     const singleMobile = isSingleMode();
+    const isSingleSpread = Boolean(spread.single) || singleMobile;
+
     container.classList.toggle("single-cover", Boolean(spread.single) && singleMobile);
     container.classList.toggle("single-mode", singleMobile);
+    container.classList.toggle("is-single-spread", isSingleSpread);
 
     const shiftPct = getCoverShiftPercent(spread);
     coverFrame.style.transform = shiftPct !== 0 ? `translateX(${shiftPct}%)` : "translateX(0%)";
@@ -251,7 +347,6 @@
       const activePage = spread.right || spread.left || 1;
       imgRight.src = state.book.pages[activePage - 1].image_url;
     } else {
-      // Desktop: always keep both slots in layout (2W width) so opening/closing cover never clips
       leftSlot.classList.remove("hidden");
       rightSlot.classList.remove("hidden");
       if (spread.left) {
@@ -271,16 +366,22 @@
       }
     }
 
-    spine.classList.toggle("hidden", !(spread.left && spread.right));
+    // Keep spine width constant in desktop layout; toggle visibility via class
+    spine.classList.remove("hidden");
+    spine.classList.toggle("is-spine-hidden", !(spread.left && spread.right) || singleMobile);
+
     updatePaperStacks(spread, total);
+    syncHardcoverBoard(spread, 0);
     renderPagePins(spread);
 
+    const noPrev = !canTurnPrev();
+    const noNext = !canTurnNext();
     el("page-input").value = String(state.currentPage);
     el("page-total").textContent = `/ ${total}`;
-    el("btn-first").disabled = state.currentPage <= 1;
-    el("btn-prev").disabled = state.currentPage <= 1;
-    el("btn-next").disabled = state.currentPage >= total;
-    el("btn-last").disabled = state.currentPage >= total;
+    el("btn-first").disabled = noPrev;
+    el("btn-prev").disabled = noPrev;
+    el("btn-next").disabled = noNext;
+    el("btn-last").disabled = noNext;
 
     const activePages = new Set([spread.left, spread.right].filter(Boolean));
     document.querySelectorAll(".thumb-item").forEach((node) => {
@@ -293,9 +394,15 @@
       noteSelect.value = String(state.currentPage);
     }
 
+    const announce = el("sr-page-announce");
+    if (announce) {
+      announce.textContent = spread.left && spread.right
+        ? `Pages ${spread.left} and ${spread.right} of ${total}`
+        : `Page ${spread.right || spread.left || state.currentPage} of ${total}`;
+    }
+
     updateHash();
     pushSessionHeartbeat();
-    el("book-cover-frame").style.setProperty("--flip", "0");
     if (typeof syncEditorialDock === "function") syncEditorialDock(state.currentPage, total);
     if (typeof renderAiContextChips === "function") renderAiContextChips(state.currentPage);
   }
@@ -307,6 +414,7 @@
     const url = state.book.pages[pageNum - 1].image_url;
     if (imgCache.has(url)) return imgCache.get(url);
     const img = new Image();
+    img.decoding = "async";
     img.src = url;
     imgCache.set(url, img);
     return img;
@@ -317,6 +425,50 @@
     for (let p = Math.max(1, state.currentPage - 3); p <= Math.min(state.book.page_count, state.currentPage + 4); p++) {
       getCachedImage(p);
     }
+  }
+
+  function getFoldThemePalette() {
+    const isLamp = document.documentElement.dataset.theme === "lamp";
+    if (isLamp) {
+      return {
+        isLamp: true,
+        paperFill: "#f2e8d9",
+        paperBackTint: "rgba(242, 230, 210, 0.94)",
+        lampTintOverlay: "rgba(42, 28, 12, 0.055)",
+        shadowUmbra: "rgba(8, 5, 3, 0.48)",
+        shadowMid: "rgba(12, 8, 4, 0.20)",
+        shadowZero: "rgba(12, 8, 4, 0)",
+        flapDarkEdge: "rgba(18, 12, 6, 0.28)",
+        flapSpecular: "rgba(255, 236, 202, 0.50)",
+        flapSpecularZero: "rgba(255, 236, 202, 0)",
+        flapBellyShade: "rgba(18, 12, 6, 0.09)",
+        flapSpineTip: "rgba(18, 12, 6, 0.24)",
+        creaseStroke: "rgba(255, 240, 214, 0.72)",
+        gutterOuter: "rgba(10, 6, 3, 0)",
+        gutterMid: "rgba(10, 6, 3, 0.24)",
+        gutterCore: "rgba(5, 3, 2, 0.42)",
+        gutterHighlight: "rgba(255, 235, 200, 0.14)",
+      };
+    }
+    return {
+      isLamp: false,
+      paperFill: "#fffdfa",
+      paperBackTint: "rgba(252, 248, 241, 0.95)",
+      lampTintOverlay: null,
+      shadowUmbra: "rgba(42, 28, 16, 0.34)",
+      shadowMid: "rgba(42, 28, 16, 0.12)",
+      shadowZero: "rgba(42, 28, 16, 0)",
+      flapDarkEdge: "rgba(42, 28, 16, 0.20)",
+      flapSpecular: "rgba(255, 254, 250, 0.68)",
+      flapSpecularZero: "rgba(255, 254, 250, 0)",
+      flapBellyShade: "rgba(42, 28, 16, 0.06)",
+      flapSpineTip: "rgba(42, 28, 16, 0.17)",
+      creaseStroke: "rgba(255, 252, 245, 0.90)",
+      gutterOuter: "rgba(42, 28, 16, 0)",
+      gutterMid: "rgba(42, 28, 16, 0.14)",
+      gutterCore: "rgba(32, 20, 12, 0.28)",
+      gutterHighlight: "rgba(255, 255, 255, 0.24)",
+    };
   }
 
   function constrainFoldPoint(px, py, spineX, cy, pageW, pageH) {
@@ -344,7 +496,7 @@
   }
 
   function setupRetinaCanvas(canvas, totalW, totalH) {
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const dpr = Math.min(2.25, window.devicePixelRatio || 1);
     const pad2 = CANVAS_PAD * 2;
     const targetW = Math.round((totalW + pad2) * dpr);
     const targetH = Math.round((totalH + pad2) * dpr);
@@ -352,45 +504,87 @@
       canvas.width = targetW;
       canvas.height = targetH;
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     ctx.setTransform(dpr, 0, 0, dpr, CANVAS_PAD * dpr, CANVAS_PAD * dpr);
     return { ctx, dpr };
   }
 
-  function drawCurvedBackPage(ctx, img, localX, localY, w, h, dist) {
-    ctx.fillStyle = "#ffffff";
+  // Analytical soft edge ambient shadow (replaces expensive Gaussian ctx.shadowBlur at 60-120fps)
+  function drawAnalyticalPageDropShadow(ctx, x, y, w, h, pal) {
+    const spread = 18;
+    // Bottom penumbra
+    const bGrad = ctx.createLinearGradient(0, y + h, 0, y + h + spread);
+    bGrad.addColorStop(0, "rgba(38, 25, 14, 0.18)");
+    bGrad.addColorStop(0.45, "rgba(38, 25, 14, 0.06)");
+    bGrad.addColorStop(1, pal.shadowZero);
+    ctx.fillStyle = bGrad;
+    ctx.fillRect(x + 2, y + h, w - 4, spread);
+
+    // Outer side penumbra
+    const lGrad = ctx.createLinearGradient(x, 0, x - 12, 0);
+    lGrad.addColorStop(0, "rgba(38, 25, 14, 0.11)");
+    lGrad.addColorStop(1, pal.shadowZero);
+    ctx.fillStyle = lGrad;
+    ctx.fillRect(x - 12, y + 2, 12, h - 2);
+
+    const rGrad = ctx.createLinearGradient(x + w, 0, x + w + 12, 0);
+    rGrad.addColorStop(0, "rgba(38, 25, 14, 0.11)");
+    rGrad.addColorStop(1, pal.shadowZero);
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(x + w, y + 2, 12, h - 2);
+  }
+
+  function drawCurvedBackPage(ctx, img, ghostImg, localX, localY, w, h, flipProgress, pal) {
+    ctx.fillStyle = pal.paperFill;
     ctx.fillRect(localX, localY, w, h);
+
+    // Single-page mobile reverse side: warm cotton paper with subtle 5% reverse ink bleed-through
+    if (!img && ghostImg && ghostImg.complete && ghostImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.055;
+      ctx.translate(localX + w, localY);
+      ctx.scale(-1, 1);
+      ctx.drawImage(ghostImg, 0, 0, w, h);
+      ctx.restore();
+      ctx.fillStyle = pal.paperBackTint;
+      ctx.fillRect(localX, localY, w, h);
+      return;
+    }
+
     if (!img || !img.complete || img.naturalWidth === 0) return;
 
-    const strips = 18;
-    const natW = img.naturalWidth;
-    const natH = img.naturalHeight;
-    const stripW = w / strips;
-    const srcStripW = natW / strips;
-    const archAmp = Math.min(14, dist * 0.045);
+    // Bell-shaped arch: 0px at lift-off (0) AND 0px at flat landing (1) -> zero 14px DOM handoff snap!
+    const archBell = Math.sin(Math.max(0, Math.min(1, flipProgress)) * Math.PI);
+    const archAmp = 12.5 * archBell;
 
-    for (let i = 0; i < strips; i++) {
-      const t = (i + 0.5) / strips;
-      const curveOffsetY = -Math.sin(t * Math.PI) * archAmp;
-      const sx = i * srcStripW;
-      const dx = localX + i * stripW;
-      ctx.drawImage(
-        img,
-        sx,
-        0,
-        srcStripW + 0.6,
-        natH,
-        dx,
-        localY + curveOffsetY,
-        stripW + 0.6,
-        h
-      );
+    if (archAmp < 0.35) {
+      ctx.drawImage(img, localX, localY, w, h);
+    } else {
+      const strips = 24;
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      const stripW = w / strips;
+      const srcStripW = natW / strips;
+
+      for (let i = 0; i < strips; i++) {
+        const t = (i + 0.5) / strips;
+        const curveOffsetY = -Math.sin(t * Math.PI) * archAmp;
+        const sx = i * srcStripW;
+        const sw = Math.min(natW - sx, srcStripW + 0.65);
+        const dx = localX + i * stripW;
+        ctx.drawImage(img, sx, 0, sw, natH, dx, localY + curveOffsetY, stripW + 0.65, h);
+      }
+    }
+
+    if (pal.lampTintOverlay) {
+      ctx.fillStyle = pal.lampTintOverlay;
+      ctx.fillRect(localX, localY, w, h);
     }
   }
 
   function drawPaperFoldFrame(ctx, cfg) {
     const {
-      direction, // "next" | "prev"
+      foldSide, // "right-to-left" | "left-to-right"
       totalW,
       totalH,
       pageW,
@@ -405,7 +599,9 @@
       staticImg,
       isSingle,
     } = cfg;
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+
+    const pal = getFoldThemePalette();
+    const dpr = Math.min(2.25, window.devicePixelRatio || 1);
     const setWorldTransform = () => {
       ctx.setTransform(dpr, 0, 0, dpr, CANVAS_PAD * dpr, CANVAS_PAD * dpr);
     };
@@ -414,47 +610,50 @@
     ctx.clearRect(-CANVAS_PAD, -CANVAS_PAD, totalW + CANVAS_PAD * 2, totalH + CANVAS_PAD * 2);
 
     const drawPageOrPaper = (img, x, y, w, h, withShadow = false) => {
-      if (withShadow) {
-        ctx.save();
-        ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
-        ctx.shadowBlur = 28;
-        ctx.shadowOffsetY = 10;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(x, y, w, h);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(x, y, w, h);
-      }
+      if (withShadow) drawAnalyticalPageDropShadow(ctx, x, y, w, h, pal);
+      ctx.fillStyle = pal.paperFill;
+      ctx.fillRect(x, y, w, h);
       if (img && img.complete && img.naturalWidth > 0) {
         ctx.drawImage(img, x, y, w, h);
       }
+      if (pal.lampTintOverlay) {
+        ctx.fillStyle = pal.lampTintOverlay;
+        ctx.fillRect(x, y, w, h);
+      }
     };
 
-    const pageStartX = isSingle ? 0 : direction === "next" ? spineX : 0;
+    const isRTLFold = foldSide === "right-to-left";
+    const pageStartX = isSingle ? 0 : isRTLFold ? spineX : 0;
 
-    // 1. Draw static opposite page ONLY if it exists (leave empty cover half transparent!)
+    // 1. Static opposite page on desktop spreads
     if (!isSingle && staticImg) {
-      const oppX = direction === "next" ? 0 : spineX;
+      const oppX = isRTLFold ? 0 : spineX;
       drawPageOrPaper(staticImg, oppX, 0, pageW, totalH, true);
     }
 
-    // 2. Draw active turning page (frontImg) clipped to the unpeeled side (-n side of fold line)
     const vx = ox - px;
     const vy = cy - py;
     const dist = Math.hypot(vx, vy);
     const flipProgress = Math.min(1, Math.max(0, dist / Math.max(1, pageW * 2)));
-    el("book-cover-frame").style.setProperty("--flip", Math.sin(flipProgress * Math.PI).toFixed(3));
-    if (dist < 1.5) {
+    const flipSin = Math.sin(flipProgress * Math.PI);
+
+    // Update table contact shadow without invalidating CSS vars on #book-cover-frame subtree
+    const dropShadow = el("flip-drop-shadow");
+    if (dropShadow) {
+      dropShadow.style.setProperty("--shadow-scale", (1 - flipSin * 0.1).toFixed(3));
+      dropShadow.style.setProperty("--shadow-alpha", (0.88 - flipSin * 0.24).toFixed(3));
+    }
+
+    if (dist < 1.2) {
       drawPageOrPaper(frontImg, pageStartX, 0, pageW, totalH, true);
       return;
     }
 
     const mx = (ox + px) * 0.5;
     const my = (cy + py) * 0.5;
-    const nx = vx / dist; // Unit normal pointing toward original corner O
+    const nx = vx / dist; // Unit normal pointing toward original outer corner O
     const ny = vy / dist;
-    const tx = -ny;       // Unit tangent along fold line
+    const tx = -ny;
     const ty = nx;
     const BIG = Math.max(totalW, totalH) * 3;
 
@@ -463,7 +662,7 @@
     const l2x = mx + tx * BIG;
     const l2y = my + ty * BIG;
 
-    // 2b. Unpeeled portion of frontImg (-n side of fold line)
+    // 2. Unpeeled portion of frontImg (-n side of fold line)
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(l1x, l1y);
@@ -473,9 +672,20 @@
     ctx.closePath();
     ctx.clip();
     drawPageOrPaper(frontImg, pageStartX, 0, pageW, totalH, true);
+
+    // Subtle upward convexity highlight just ahead of the fold crease on frontImg
+    const preRollW = Math.min(34, dist * 0.22);
+    if (preRollW > 3) {
+      const preGrad = ctx.createLinearGradient(mx, my, mx - nx * preRollW, my - ny * preRollW);
+      preGrad.addColorStop(0, "rgba(38, 25, 14, 0.08)");
+      preGrad.addColorStop(0.45, pal.flapSpecularZero);
+      preGrad.addColorStop(1, pal.flapSpecularZero);
+      ctx.fillStyle = preGrad;
+      ctx.fillRect(pageStartX, 0, pageW, totalH);
+    }
     ctx.restore();
 
-    // 3. Peeled region (+n side of fold line): reveal underImg ONLY if it exists (transparent when closing cover!)
+    // 3. Peeled region (+n side of fold line): reveal underImg + soft analytical cast shadow
     if (underImg) {
       ctx.save();
       ctx.beginPath();
@@ -490,108 +700,141 @@
       ctx.closePath();
       ctx.clip();
 
-      drawPageOrPaper(underImg, pageStartX, 0, pageW, totalH, false);
+      drawPageOrPaper(underImg, pageStartX, 0, pageW, totalH, !isSingle);
 
-      const underShadowW = Math.min(95, dist * 0.45);
-      if (underShadowW > 2) {
+      // Taper under-page shadow to 0 as flip finishes so landing has zero shadow pop
+      const settleFade = 1 - Math.pow(flipProgress, 3.2);
+      const underShadowW = Math.min(108, dist * 0.48) * (0.35 + 0.65 * flipSin);
+      if (underShadowW > 2 && settleFade > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = settleFade;
         const uGrad = ctx.createLinearGradient(mx, my, mx + nx * underShadowW, my + ny * underShadowW);
-        uGrad.addColorStop(0, "rgba(15, 23, 42, 0.38)");
-        uGrad.addColorStop(0.45, "rgba(15, 23, 42, 0.14)");
-        uGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+        uGrad.addColorStop(0, pal.shadowUmbra);
+        uGrad.addColorStop(0.38, pal.shadowMid);
+        uGrad.addColorStop(1, pal.shadowZero);
         ctx.fillStyle = uGrad;
         ctx.fillRect(pageStartX, 0, pageW, totalH);
+        ctx.restore();
       }
       ctx.restore();
     }
 
-    // 4. Draw folded backside flap (-n side of fold line, including into the 80px bleed pad!)
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(l1x, l1y);
-    ctx.lineTo(l2x, l2y);
-    ctx.lineTo(l2x - nx * BIG, l2y - ny * BIG);
-    ctx.lineTo(l1x - nx * BIG, l1y - ny * BIG);
-    ctx.closePath();
-    ctx.clip();
+    // 4. Folded backside flap (-n side of fold line)
+    // In single-page mode, smoothly tuck/fade the leaf once it folds past the left spine (px < 0)
+    let flapAlpha = 1;
+    if (isSingle && px < 0) {
+      flapAlpha = Math.max(0, 1 - Math.pow(Math.min(1, -px / Math.max(1, pageW * 0.92)), 1.6));
+    }
 
-    const theta = direction === "next"
-      ? Math.atan2(cy - py, ox - px)
-      : Math.atan2(cy - py, px - ox);
-    const rotAngle = direction === "next" ? 2 * theta : -2 * theta;
-    const localX = direction === "next" ? 0 : -pageW;
-    const localY = -cy;
+    if (flapAlpha > 0.005) {
+      ctx.save();
+      ctx.globalAlpha = flapAlpha;
+      ctx.beginPath();
+      ctx.moveTo(l1x, l1y);
+      ctx.lineTo(l2x, l2y);
+      ctx.lineTo(l2x - nx * BIG, l2y - ny * BIG);
+      ctx.lineTo(l1x - nx * BIG, l1y - ny * BIG);
+      ctx.closePath();
+      ctx.clip();
 
-    // 4a. Drop shadow cast by the lifted flap
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(rotAngle);
-    ctx.shadowColor = "rgba(15, 23, 42, 0.34)";
-    ctx.shadowBlur = Math.min(34, 8 + dist * 0.08);
-    ctx.shadowOffsetX = -nx * 8;
-    ctx.shadowOffsetY = -ny * 8;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(localX, localY, pageW, totalH);
-    ctx.restore();
+      const theta = isRTLFold
+        ? Math.atan2(cy - py, ox - px)
+        : Math.atan2(cy - py, px - ox);
+      const rotAngle = isRTLFold ? 2 * theta : -2 * theta;
+      const localX = isRTLFold ? 0 : -pageW;
+      const localY = -cy;
 
-    // 4b. Clip to the reflected sheet boundary and draw curved strip-warped backImg
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(rotAngle);
-    ctx.beginPath();
-    ctx.rect(localX, localY, pageW, totalH);
-    ctx.clip();
+      // 4a. Analytical cast shadow ahead of the lifted flap's outer edges (0 Gaussian blur cost!)
+      const liftShadowSpan = Math.min(34, 6 + flipSin * 28);
+      if (liftShadowSpan > 2) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rotAngle);
+        const leadX = isRTLFold ? localX : localX + pageW;
+        const dirSign = isRTLFold ? -1 : 1;
+        const edgeGrad = ctx.createLinearGradient(leadX, 0, leadX + dirSign * liftShadowSpan, 0);
+        edgeGrad.addColorStop(0, pal.shadowMid);
+        edgeGrad.addColorStop(1, pal.shadowZero);
+        ctx.fillStyle = edgeGrad;
+        ctx.fillRect(
+          isRTLFold ? leadX - liftShadowSpan : leadX,
+          localY,
+          liftShadowSpan,
+          totalH
+        );
 
-    drawCurvedBackPage(ctx, backImg, localX, localY, pageW, totalH, dist);
-    ctx.restore();
+        const tipY = cy === 0 ? localY : localY + totalH;
+        const tipSign = cy === 0 ? -1 : 1;
+        const tipGrad = ctx.createLinearGradient(0, tipY, 0, tipY + tipSign * (liftShadowSpan * 0.75));
+        tipGrad.addColorStop(0, pal.shadowMid);
+        tipGrad.addColorStop(1, pal.shadowZero);
+        ctx.fillStyle = tipGrad;
+        ctx.fillRect(
+          localX,
+          cy === 0 ? tipY - liftShadowSpan * 0.75 : tipY,
+          pageW,
+          liftShadowSpan * 0.75
+        );
+        ctx.restore();
+      }
 
-    // 4c. Cylindrical paper-bend highlight & fold shadow across the flap
-    const flapSpan = Math.max(24, dist * 0.52);
-    const fGrad = ctx.createLinearGradient(mx, my, mx - nx * flapSpan, my - ny * flapSpan);
-    fGrad.addColorStop(0, "rgba(15, 23, 42, 0.22)");
-    fGrad.addColorStop(0.14, "rgba(255, 255, 255, 0.55)");
-    fGrad.addColorStop(0.45, "rgba(255, 255, 255, 0.0)");
-    fGrad.addColorStop(0.85, "rgba(15, 23, 42, 0.06)");
-    fGrad.addColorStop(1, "rgba(15, 23, 42, 0.18)");
+      // 4b. Reflected sheet clipped & strip-warped with bell-curve arch
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rotAngle);
+      ctx.beginPath();
+      ctx.rect(localX, localY, pageW, totalH);
+      ctx.clip();
 
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(rotAngle);
-    ctx.beginPath();
-    ctx.rect(localX, localY, pageW, totalH);
-    ctx.clip();
-    setWorldTransform();
-    ctx.fillStyle = fGrad;
-    ctx.fillRect(-CANVAS_PAD, -CANVAS_PAD, totalW + CANVAS_PAD * 2, totalH + CANVAS_PAD * 2);
-    ctx.restore();
+      drawCurvedBackPage(ctx, backImg, frontImg, localX, localY, pageW, totalH, flipProgress, pal);
 
-    // 4d. Crisp fold-crease highlight line along the bend
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(rotAngle);
-    ctx.beginPath();
-    ctx.rect(localX, localY, pageW, totalH);
-    ctx.clip();
-    setWorldTransform();
-    ctx.strokeStyle = "rgba(226, 232, 240, 0.85)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(l1x, l1y);
-    ctx.lineTo(l2x, l2y);
-    ctx.stroke();
-    ctx.restore();
+      // 4c. Cylindrical paper-roll specular sheen & belly shading
+      setWorldTransform();
+      const shadeIntensity = Math.min(1, (1 - Math.pow(flipProgress, 4)) * 1.08);
+      if (shadeIntensity > 0.01) {
+        const flapSpan = Math.max(26, dist * 0.54);
+        const fGrad = ctx.createLinearGradient(mx, my, mx - nx * flapSpan, my - ny * flapSpan);
+        fGrad.addColorStop(0, pal.flapDarkEdge);
+        fGrad.addColorStop(0.13, pal.flapSpecular);
+        fGrad.addColorStop(0.44, pal.flapSpecularZero);
+        fGrad.addColorStop(0.84, pal.flapBellyShade);
+        fGrad.addColorStop(1, pal.flapSpineTip);
+        ctx.globalAlpha = flapAlpha * shadeIntensity;
+        ctx.fillStyle = fGrad;
+        ctx.fillRect(-CANVAS_PAD, -CANVAS_PAD, totalW + CANVAS_PAD * 2, totalH + CANVAS_PAD * 2);
+      }
 
-    ctx.restore();
+      // 4d. Crisp warm paper-thickness rim highlight along the fold crease
+      ctx.globalAlpha = flapAlpha * Math.min(1, flipSin * 1.6);
+      ctx.strokeStyle = pal.creaseStroke;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(l1x, l1y);
+      ctx.lineTo(l2x, l2y);
+      ctx.stroke();
 
-    // 5. Spine crease shadow when both left and right pages are visible
-    if (!isSingle && (staticImg || dist > pageW * 0.35)) {
-      const sGrad = ctx.createLinearGradient(spineX - 22, 0, spineX + 22, 0);
-      sGrad.addColorStop(0, "rgba(15, 23, 42, 0)");
-      sGrad.addColorStop(0.48, "rgba(15, 23, 42, 0.18)");
-      sGrad.addColorStop(0.5, "rgba(100, 116, 139, 0.35)");
-      sGrad.addColorStop(0.52, "rgba(15, 23, 42, 0.18)");
-      sGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+      ctx.restore(); // end sheet rect clip
+      ctx.restore(); // end -n half-plane clip
+    }
+
+    // 5. Warm editorial book-gutter crease shadow when both sides are occupied
+    if (!isSingle && ((staticImg && underImg) || (staticImg && dist > pageW * 0.25) || (underImg && dist > pageW * 0.35))) {
+      const gutterAlpha = (!staticImg || !underImg)
+        ? (staticImg ? 1 - flipProgress : flipProgress)
+        : 1;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, gutterAlpha));
+      const sGrad = ctx.createLinearGradient(spineX - 28, 0, spineX + 28, 0);
+      sGrad.addColorStop(0, pal.gutterOuter);
+      sGrad.addColorStop(0.35, "rgba(38, 25, 14, 0.05)");
+      sGrad.addColorStop(0.485, pal.gutterMid);
+      sGrad.addColorStop(0.5, pal.gutterCore);
+      sGrad.addColorStop(0.515, pal.gutterHighlight);
+      sGrad.addColorStop(0.66, "rgba(38, 25, 14, 0.05)");
+      sGrad.addColorStop(1, pal.gutterOuter);
       ctx.fillStyle = sGrad;
-      ctx.fillRect(spineX - 22, 0, 44, totalH);
+      ctx.fillRect(spineX - 28, 0, 56, totalH);
+      ctx.restore();
     }
   }
 
@@ -601,15 +844,54 @@
     const nextSpread = getSpreadForPage(targetPage, total);
 
     const container = el("book-container");
+    const coverFrame = el("book-cover-frame");
     const rect = container.getBoundingClientRect();
-    const totalW = Math.max(300, Math.round(rect.width));
-    const totalH = Math.max(360, Math.round(rect.height));
+    const coverRect = coverFrame.getBoundingClientRect();
+
+    const totalW = Math.max(260, Math.round(rect.width));
+    const totalH = Math.max(320, Math.round(rect.height));
+    const coverFrameW = Math.max(totalW, Math.round(coverRect.width));
     const isSingle = isSingleMode();
     const pageW = isSingle ? totalW : Math.round(totalW / 2);
-    const spineX = isSingle ? (direction === "next" ? 0 : totalW) : pageW;
-
-    const ox = direction === "next" ? totalW : 0;
     const cy = cornerV === "top" ? 0 : totalH;
+
+    // Single-page mobile mode: true left-spine LTR physics!
+    // - "next": current page peels right-to-left off [0, pageW] revealing targetPage underneath.
+    // - "prev": targetPage pulls back left-to-right from left spine (x=0) over current page.
+    if (isSingle) {
+      const curNum = prevSpread.right || prevSpread.left || state.currentPage;
+      const tgtNum = nextSpread.right || nextSpread.left || targetPage;
+      const isNext = direction === "next";
+      return {
+        direction,
+        foldSide: "right-to-left",
+        targetPage,
+        totalW,
+        totalH,
+        coverFrameW,
+        pageW,
+        spineX: 0,
+        ox: pageW,
+        cy,
+        isSingle: true,
+        isCoverTransition: false,
+        prevSpread,
+        nextSpread,
+        startShiftPct: 0,
+        endShiftPct: 0,
+        naturalStartX: isNext ? pageW - 20 : -Math.round(pageW * 0.78),
+        naturalEndX: isNext ? -pageW : pageW,
+        cancelEndX: isNext ? pageW : -pageW,
+        frontImg: getCachedImage(isNext ? curNum : tgtNum),
+        backImg: null, // Rendered as warm translucent reverse stock with faint bleed-through
+        underImg: getCachedImage(isNext ? tgtNum : curNum),
+        staticImg: null,
+      };
+    }
+
+    const foldSide = direction === "next" ? "right-to-left" : "left-to-right";
+    const spineX = pageW;
+    const ox = direction === "next" ? totalW : 0;
 
     const frontPageNum = direction === "next"
       ? (prevSpread.right || prevSpread.left)
@@ -617,25 +899,29 @@
     const backPageNum = direction === "next"
       ? (nextSpread.left || nextSpread.right)
       : (nextSpread.right || nextSpread.left);
-    const underPageNum = isSingle
-      ? (nextSpread.right || nextSpread.left)
-      : (direction === "next" ? nextSpread.right : nextSpread.left);
-    const staticPageNum = isSingle
-      ? null
-      : (direction === "next" ? prevSpread.left : prevSpread.right);
+    const underPageNum = direction === "next" ? nextSpread.right : nextSpread.left;
+    const staticPageNum = direction === "next" ? prevSpread.left : prevSpread.right;
 
     return {
       direction,
+      foldSide,
       targetPage,
       totalW,
       totalH,
+      coverFrameW,
       pageW,
       spineX,
       ox,
       cy,
-      isSingle,
+      isSingle: false,
+      isCoverTransition: Boolean(prevSpread.single || nextSpread.single),
+      prevSpread,
+      nextSpread,
       startShiftPct: getCoverShiftPercent(prevSpread),
       endShiftPct: getCoverShiftPercent(nextSpread),
+      naturalStartX: direction === "next" ? totalW - 22 : 22,
+      naturalEndX: direction === "next" ? 0 : totalW,
+      cancelEndX: ox,
       frontImg: getCachedImage(frontPageNum),
       backImg: getCachedImage(backPageNum),
       underImg: getCachedImage(underPageNum),
@@ -643,42 +929,115 @@
     };
   }
 
-  function animateFlip(direction, targetPage, startPos = null, cornerV = "bottom") {
-    if (!state.book || state.isFlipping) return;
-    const total = state.book.page_count;
-    const clamped = Math.max(1, Math.min(targetPage, total));
-    if (clamped === state.currentPage) return;
+  function updateBoardDuringTransition(cfg, progress) {
+    const coverFrame = el("book-cover-frame");
+    if (cfg.isSingle) return;
+    if (!cfg.isCoverTransition) {
+      coverFrame.style.setProperty("--board-left", "0%");
+      coverFrame.style.setProperty("--board-right", "0%");
+      coverFrame.style.setProperty("--board-opacity", "1");
+      return;
+    }
+    // Smoothly fade hardcover board in at landing when opening cover, or fade out early when closing
+    const prevFull = !cfg.prevSpread.single;
+    const nextFull = !cfg.nextSpread.single;
+    if (!prevFull && nextFull) {
+      coverFrame.style.setProperty("--board-left", "0%");
+      coverFrame.style.setProperty("--board-right", "0%");
+      const alpha = Math.max(0, Math.min(1, (progress - 0.72) / 0.28));
+      coverFrame.style.setProperty("--board-opacity", alpha.toFixed(3));
+    } else if (prevFull && !nextFull) {
+      coverFrame.style.setProperty("--board-left", "0%");
+      coverFrame.style.setProperty("--board-right", "0%");
+      const alpha = Math.max(0, Math.min(1, 1 - progress / 0.28));
+      coverFrame.style.setProperty("--board-opacity", alpha.toFixed(3));
+    } else {
+      coverFrame.style.setProperty("--board-opacity", "0");
+    }
+  }
 
-    preloadNearbyImages();
-    const cfg = prepareFoldConfig(direction, clamped, cornerV);
+  function runReducedMotionTurn(targetPage) {
+    const container = el("book-container");
+    state.currentPage = targetPage;
+    renderBookSpread();
+    container.classList.remove("is-crossfading");
+    void container.offsetWidth;
+    container.classList.add("is-crossfading");
+    setTimeout(() => container.classList.remove("is-crossfading"), 180);
+  }
+
+  // Unified rAF transition runner supporting click-turns, velocity-continuous drag handoffs, AND cancel spring-backs
+  function animateFoldTransition(cfg, opts = {}) {
+    const {
+      startPos = null,
+      startShift = null,
+      isCancel = false,
+      releaseVelocity = 0, // px/ms magnitude
+    } = opts;
+
     const canvas = el("fold-canvas");
     const coverFrame = el("book-cover-frame");
     const { ctx } = setupRetinaCanvas(canvas, cfg.totalW, cfg.totalH);
-    coverFrame.classList.add("is-folding");
+
+    coverFrame.classList.add("is-folding", "is-js-animating");
+    coverFrame.classList.toggle("is-cover-transition", cfg.isCoverTransition);
     canvas.classList.remove("hidden");
-
     state.isFlipping = true;
-    playFlipSound();
 
-    const startX = startPos ? startPos.x : (direction === "next" ? cfg.totalW - 22 : 22);
-    const startY = startPos ? startPos.y : (cfg.cy === 0 ? 18 : cfg.totalH - 18);
-    const endX = direction === "next" ? (cfg.isSingle ? -cfg.pageW : 0) : (cfg.isSingle ? cfg.totalW + cfg.pageW : cfg.totalW);
-    const endY = cfg.cy;
+    if (!isCancel) {
+      playFlipSound(startPos ? Math.min(1.2, 0.75 + releaseVelocity * 0.35) : 1);
+    }
 
-    const duration = startPos ? 380 : 580;
+    const sX = startPos ? startPos.x : cfg.naturalStartX;
+    const sY = startPos ? startPos.y : (cfg.cy === 0 ? 16 : cfg.totalH - 16);
+    const eX = isCancel ? cfg.cancelEndX : cfg.naturalEndX;
+    const eY = cfg.cy;
+
+    const sShift = startShift != null ? startShift : cfg.startShiftPct;
+    const eShift = isCancel ? cfg.startShiftPct : cfg.endShiftPct;
+
+    const fullSpan = Math.max(1, cfg.pageW * 2);
+    const remRatio = Math.min(1, Math.hypot(eX - sX, eY - sY) / fullSpan);
+
+    let duration;
+    if (isCancel) {
+      duration = Math.max(170, Math.min(310, Math.round(160 + remRatio * 210)));
+    } else if (startPos) {
+      const velBoost = Math.min(140, releaseVelocity * 95);
+      duration = Math.max(190, Math.round(210 + remRatio * 260 - velBoost));
+    } else {
+      duration = cfg.isCoverTransition ? 620 : 540;
+    }
+
+    // Scale vertical arch proportionally to remaining travel so near-complete drags never spike upward
+    const archScale = isCancel ? remRatio * 0.35 : (startPos ? Math.pow(remRatio, 0.85) : 1);
+    const maxArch = cfg.totalH * 0.135 * archScale;
     const t0 = performance.now();
 
     function stepFrame(now) {
       const raw = Math.min(1, (now - t0) / duration);
-      const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
 
-      const curX = startX + (endX - startX) * ease;
-      const archLift = (cfg.cy === 0 ? 1 : -1) * Math.sin(raw * Math.PI) * (cfg.totalH * 0.14);
-      const curY = startY + (endY - startY) * ease + archLift;
+      // Drag handoff / cancel uses immediate non-zero initial velocity (1 - (1 - t)^3.1);
+      // Click-initiated flip uses gentle corner pickup + long air-cushioned paper settle.
+      let ease;
+      if (startPos || isCancel) {
+        ease = 1 - Math.pow(1 - raw, 3.1);
+      } else {
+        const u = Math.pow(raw, 1.55);
+        ease = 1 - Math.pow(1 - u, 2.75);
+      }
 
-      // Smoothly glide cover centering (-25% <-> 0% <-> +25%) as cover opens/closes
-      const curShift = cfg.startShiftPct + (cfg.endShiftPct - cfg.startShiftPct) * ease;
-      coverFrame.style.transform = `translateX(${curShift}%)`;
+      const curX = sX + (eX - sX) * ease;
+      const archLift = (cfg.cy === 0 ? 1 : -1) * Math.sin(raw * Math.PI) * maxArch;
+      const curY = sY + (eY - sY) * ease + archLift;
+
+      const curShift = sShift + (eShift - sShift) * ease;
+      coverFrame.style.transform = `translateX(${curShift.toFixed(3)}%)`;
+
+      const overallProg = isCancel
+        ? (1 - ease) * (1 - remRatio)
+        : (1 - remRatio) + remRatio * ease;
+      updateBoardDuringTransition(cfg, overallProg);
 
       const clampedPt = constrainFoldPoint(curX, curY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
       drawPaperFoldFrame(ctx, { ...cfg, px: clampedPt.x, py: clampedPt.y });
@@ -686,10 +1045,13 @@
       if (raw < 1) {
         requestAnimationFrame(stepFrame);
       } else {
-        state.currentPage = clamped;
-        coverFrame.classList.remove("is-folding");
+        if (!isCancel) {
+          state.currentPage = cfg.targetPage;
+        }
+        coverFrame.classList.remove("is-folding", "is-cover-transition");
         canvas.classList.add("hidden");
         renderBookSpread();
+        requestAnimationFrame(() => coverFrame.classList.remove("is-js-animating"));
         state.isFlipping = false;
         preloadNearbyImages();
       }
@@ -698,19 +1060,47 @@
     requestAnimationFrame(stepFrame);
   }
 
-  function goNext() {
-    if (!state.book) return;
+  function animateFlip(direction, targetPage, startPos = null, cornerV = "bottom", handoffOpts = {}) {
+    if (!state.book || state.isFlipping) return;
     const total = state.book.page_count;
-    if (state.currentPage >= total) return;
-    const step = isSingleMode() || state.currentPage === 1 ? 1 : 2;
-    animateFlip("next", Math.min(total, state.currentPage + step));
+    const clamped = Math.max(1, Math.min(targetPage, total));
+
+    const prevSpread = getSpreadForPage(state.currentPage, total);
+    const nextSpread = getSpreadForPage(clamped, total);
+
+    // If target page is already visible on the current 2-page spread, update state without a phantom flip
+    if (isSameSpread(prevSpread, nextSpread)) {
+      if (state.currentPage !== clamped) {
+        state.currentPage = clamped;
+        renderBookSpread();
+      }
+      return;
+    }
+
+    preloadNearbyImages();
+
+    if (prefersReducedMotion()) {
+      runReducedMotionTurn(clamped);
+      return;
+    }
+
+    const cfg = prepareFoldConfig(direction, clamped, cornerV);
+    animateFoldTransition(cfg, {
+      startPos,
+      startShift: handoffOpts.startShift ?? null,
+      releaseVelocity: handoffOpts.releaseVelocity ?? 0,
+      isCancel: false,
+    });
+  }
+
+  function goNext() {
+    if (!state.book || !canTurnNext()) return;
+    animateFlip("next", getNextTargetPage());
   }
 
   function goPrev() {
-    if (!state.book) return;
-    if (state.currentPage <= 1) return;
-    const step = isSingleMode() || state.currentPage <= 2 ? 1 : 2;
-    animateFlip("prev", Math.max(1, state.currentPage - step));
+    if (!state.book || !canTurnPrev()) return;
+    animateFlip("prev", getPrevTargetPage());
   }
 
   function jumpToPage(pageNum) {
@@ -718,121 +1108,245 @@
     const total = state.book.page_count;
     const target = Math.max(1, Math.min(pageNum, total));
     if (target === state.currentPage) return;
+
+    const curSpread = getSpreadForPage(state.currentPage, total);
+    const tgtSpread = getSpreadForPage(target, total);
+    if (isSameSpread(curSpread, tgtSpread)) {
+      state.currentPage = target;
+      renderBookSpread();
+      return;
+    }
+
     const dir = target > state.currentPage ? "next" : "prev";
     animateFlip(dir, target);
   }
 
-  // Interactive Corner Peel & Full Conical Drag-to-Fold
+  // Spring-damped Corner Peek, 1:1 Coupled Cover Drag, & Left-Spine Mobile Gestures
   function setupDragToFlip() {
     const rightZone = document.querySelector(".click-zone-right");
     const leftZone = document.querySelector(".click-zone-left");
     const canvas = el("fold-canvas");
     const coverFrame = el("book-cover-frame");
 
+    // Shared spring-lerped hover peek state (desktop only, coalesced to 1 rAF loop)
+    const peek = {
+      active: false,
+      closing: false,
+      rafId: 0,
+      cfg: null,
+      ctx: null,
+      curX: 0,
+      curY: 0,
+      targetX: 0,
+      targetY: 0,
+    };
+
+    function stopHoverPeekImmediate() {
+      if (peek.rafId) cancelAnimationFrame(peek.rafId);
+      peek.rafId = 0;
+      peek.active = false;
+      peek.closing = false;
+      peek.cfg = null;
+      if (!state.isFlipping) {
+        coverFrame.classList.remove("is-folding", "is-cover-transition", "is-js-animating");
+        canvas.classList.add("hidden");
+        if (state.book) {
+          syncHardcoverBoard(getSpreadForPage(state.currentPage, state.book.page_count), 0);
+        }
+      }
+    }
+
+    function stepHoverPeek() {
+      peek.rafId = 0;
+      if (state.isFlipping || !peek.cfg || !peek.ctx) {
+        stopHoverPeekImmediate();
+        return;
+      }
+
+      const ease = peek.closing ? 0.28 : 0.22;
+      peek.curX += (peek.targetX - peek.curX) * ease;
+      peek.curY += (peek.targetY - peek.curY) * ease;
+
+      const distToRest = Math.hypot(peek.cfg.ox - peek.curX, peek.cfg.cy - peek.curY);
+      if (peek.closing && distToRest < 1.6) {
+        stopHoverPeekImmediate();
+        return;
+      }
+
+      const pt = constrainFoldPoint(peek.curX, peek.curY, peek.cfg.spineX, peek.cfg.cy, peek.cfg.pageW, peek.cfg.totalH);
+      drawPaperFoldFrame(peek.ctx, { ...peek.cfg, px: pt.x, py: pt.y });
+
+      if (Math.hypot(peek.targetX - peek.curX, peek.targetY - peek.curY) > 0.35 || peek.closing) {
+        peek.rafId = requestAnimationFrame(stepHoverPeek);
+      }
+    }
+
+    function releaseHoverPeekSmooth() {
+      if (!peek.active || !peek.cfg || state.isFlipping) return;
+      peek.closing = true;
+      peek.targetX = peek.cfg.ox;
+      peek.targetY = peek.cfg.cy;
+      if (!peek.rafId) peek.rafId = requestAnimationFrame(stepHoverPeek);
+    }
+
     function attachDrag(zone, direction) {
+      if (!zone) return;
+
       zone.addEventListener("pointermove", (e) => {
-        if (state.pinMode || state.zoom > 1 || state.isFlipping || !state.book || e.buttons !== 0) return;
-        const total = state.book.page_count;
-        if (direction === "next" && state.currentPage >= total) return;
-        if (direction === "prev" && state.currentPage <= 1) return;
+        if (
+          isSingleMode() ||
+          prefersReducedMotion() ||
+          state.pinMode ||
+          state.zoom > 1 ||
+          state.isFlipping ||
+          !state.book ||
+          e.buttons !== 0 ||
+          e.pointerType === "touch"
+        ) {
+          return;
+        }
+        if (direction === "next" && !canTurnNext()) return;
+        if (direction === "prev" && !canTurnPrev()) return;
 
         const rect = el("book-container").getBoundingClientRect();
         const relY = e.clientY - rect.top;
-        const isTopCorner = relY < 95;
-        const isBottomCorner = rect.height - relY < 95;
+        const cornerZoneH = Math.min(115, rect.height * 0.24);
+        const isTopCorner = relY < cornerZoneH;
+        const isBottomCorner = rect.height - relY < cornerZoneH;
 
         if (!isTopCorner && !isBottomCorner) {
-          if (!state.isFlipping) {
-            coverFrame.classList.remove("is-folding");
-            canvas.classList.add("hidden");
-          }
+          releaseHoverPeekSmooth();
           return;
         }
 
-        preloadNearbyImages();
-        const step = direction === "next"
-          ? (isSingleMode() || state.currentPage === 1 ? 1 : 2)
-          : (isSingleMode() || state.currentPage <= 2 ? 1 : 2);
-        const targetPage = direction === "next"
-          ? Math.min(total, state.currentPage + step)
-          : Math.max(1, state.currentPage - step);
         const cornerV = isTopCorner ? "top" : "bottom";
-        const cfg = prepareFoldConfig(direction, targetPage, cornerV);
+        const targetPage = direction === "next" ? getNextTargetPage() : getPrevTargetPage();
 
-        const { ctx } = setupRetinaCanvas(canvas, cfg.totalW, cfg.totalH);
-        coverFrame.classList.add("is-folding");
-        canvas.classList.remove("hidden");
+        if (!peek.active || peek.cfg?.direction !== direction || peek.cfg?.cy !== (cornerV === "top" ? 0 : Math.round(rect.height))) {
+          preloadNearbyImages();
+          const cfg = prepareFoldConfig(direction, targetPage, cornerV);
+          const { ctx } = setupRetinaCanvas(canvas, cfg.totalW, cfg.totalH);
+          peek.cfg = cfg;
+          peek.ctx = ctx;
+          peek.curX = cfg.ox;
+          peek.curY = cfg.cy;
+          peek.active = true;
+          coverFrame.classList.add("is-folding");
+          coverFrame.classList.toggle("is-cover-transition", cfg.isCoverTransition);
+          updateBoardDuringTransition(cfg, 0.02);
+          canvas.classList.remove("hidden");
+        }
 
-        const peelX = direction === "next" ? cfg.totalW - 44 : 44;
-        const peelY = isTopCorner ? 38 : cfg.totalH - 38;
-        const pt = constrainFoldPoint(peelX, peelY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
-        drawPaperFoldFrame(ctx, { ...cfg, px: pt.x, py: pt.y });
+        peek.closing = false;
+        const proximity = isTopCorner
+          ? 1 - Math.max(0, relY) / cornerZoneH
+          : 1 - Math.max(0, rect.height - relY) / cornerZoneH;
+        const curlDepth = 26 + proximity * 28;
+        peek.targetX = direction === "next" ? peek.cfg.totalW - curlDepth : curlDepth;
+        peek.targetY = isTopCorner ? curlDepth * 0.82 : peek.cfg.totalH - curlDepth * 0.82;
+
+        if (!peek.rafId) peek.rafId = requestAnimationFrame(stepHoverPeek);
       });
 
       zone.addEventListener("pointerleave", () => {
-        if (!state.isFlipping) {
-          coverFrame.classList.remove("is-folding");
-          canvas.classList.add("hidden");
-        }
+        releaseHoverPeekSmooth();
       });
 
       zone.addEventListener("pointerdown", (e) => {
-        if (isSingleMode()) return; // Mobile single-page mode uses full-page touch handler below
+        if (isSingleMode()) return;
         if (state.pinMode || state.zoom > 1 || state.isFlipping || !state.book) return;
-        const total = state.book.page_count;
-        if (direction === "next" && state.currentPage >= total) return;
-        if (direction === "prev" && state.currentPage <= 1) return;
+        if (direction === "next" && !canTurnNext()) return;
+        if (direction === "prev" && !canTurnPrev()) return;
+
+        const targetPage = direction === "next" ? getNextTargetPage() : getPrevTargetPage();
+        const baseRect = el("book-container").getBoundingClientRect();
+        const cornerV = (e.clientY - baseRect.top) < baseRect.height * 0.35 ? "top" : "bottom";
+
+        if (prefersReducedMotion()) {
+          runReducedMotionTurn(targetPage);
+          return;
+        }
+
+        const initialPeekPt = peek.active && peek.cfg?.direction === direction
+          ? { x: peek.curX, y: peek.curY }
+          : null;
+        stopHoverPeekImmediate();
 
         try {
           if (e.pointerId != null) zone.setPointerCapture(e.pointerId);
         } catch {}
 
         preloadNearbyImages();
-        const startClientX = e.clientX;
-        const startClientY = e.clientY;
-        let moved = false;
-
-        const rect = el("book-container").getBoundingClientRect();
-        const cornerV = (e.clientY - rect.top) < rect.height * 0.35 ? "top" : "bottom";
-        const step = direction === "next"
-          ? (isSingleMode() || state.currentPage === 1 ? 1 : 2)
-          : (isSingleMode() || state.currentPage <= 2 ? 1 : 2);
-        const targetPage = direction === "next"
-          ? Math.min(total, state.currentPage + step)
-          : Math.max(1, state.currentPage - step);
-
         const cfg = prepareFoldConfig(direction, targetPage, cornerV);
         const { ctx } = setupRetinaCanvas(canvas, cfg.totalW, cfg.totalH);
 
-        let lastPt = {
-          x: direction === "next" ? cfg.totalW - 30 : 30,
-          y: cornerV === "top" ? 28 : cfg.totalH - 28,
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        let moved = false;
+        let dragRaf = 0;
+        let pendingEv = null;
+        let curShift = cfg.startShiftPct;
+
+        const screenStartCornerX = baseRect.left + cfg.ox;
+        const coverDeltaPx = ((cfg.endShiftPct - cfg.startShiftPct) / 100) * cfg.coverFrameW;
+        const screenEndCornerX = baseRect.left + coverDeltaPx + cfg.naturalEndX;
+        const screenSpan = Math.max(120, Math.abs(screenEndCornerX - screenStartCornerX));
+
+        let lastPt = initialPeekPt || {
+          x: direction === "next" ? cfg.totalW - 26 : 26,
+          y: cornerV === "top" ? 24 : cfg.totalH - 24,
+        };
+
+        const samples = [{ x: e.clientX, t: performance.now() }];
+
+        const renderDragFrame = () => {
+          dragRaf = 0;
+          if (!pendingEv) return;
+          const ev = pendingEv;
+
+          const rawScreenProg = direction === "next"
+            ? (screenStartCornerX - ev.clientX) / screenSpan
+            : (ev.clientX - screenStartCornerX) / screenSpan;
+          const dragProg = Math.max(0, Math.min(1, rawScreenProg));
+
+          curShift = cfg.startShiftPct + (cfg.endShiftPct - cfg.startShiftPct) * dragProg;
+          coverFrame.style.transform = `translateX(${curShift.toFixed(3)}%)`;
+          updateBoardDuringTransition(cfg, dragProg);
+
+          const liveRectLeft = baseRect.left + ((curShift - cfg.startShiftPct) / 100) * cfg.coverFrameW;
+          const localX = ev.clientX - liveRectLeft;
+          const localY = ev.clientY - baseRect.top;
+
+          lastPt = constrainFoldPoint(localX, localY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
+          drawPaperFoldFrame(ctx, { ...cfg, px: lastPt.x, py: lastPt.y });
         };
 
         const onMove = (ev) => {
+          const now = performance.now();
+          samples.push({ x: ev.clientX, t: now });
+          while (samples.length > 6 && now - samples[0].t > 90) samples.shift();
+
           const dx = ev.clientX - startClientX;
           const dy = ev.clientY - startClientY;
-          if (!moved && Math.hypot(dx, dy) < 6) return;
-          moved = true;
-          coverFrame.classList.add("is-folding");
-          canvas.classList.remove("hidden");
+          if (!moved && Math.hypot(dx, dy) < 5) return;
 
-          const localX = ev.clientX - rect.left;
-          const localY = ev.clientY - rect.top;
-          lastPt = constrainFoldPoint(localX, localY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
+          if (!moved) {
+            moved = true;
+            coverFrame.classList.add("is-folding", "is-js-animating");
+            coverFrame.classList.toggle("is-cover-transition", cfg.isCoverTransition);
+            canvas.classList.remove("hidden");
+            playFlipSound(0.55);
+          }
 
-          // Live cover shift during drag
-          const dragProg = Math.max(0, Math.min(1, Math.abs(cfg.ox - lastPt.x) / Math.max(1, cfg.totalW)));
-          const curShift = cfg.startShiftPct + (cfg.endShiftPct - cfg.startShiftPct) * dragProg;
-          coverFrame.style.transform = `translateX(${curShift}%)`;
-
-          drawPaperFoldFrame(ctx, { ...cfg, px: lastPt.x, py: lastPt.y });
+          pendingEv = ev;
+          if (!dragRaf) dragRaf = requestAnimationFrame(renderDragFrame);
         };
 
         const onUp = (ev) => {
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("pointerup", onUp);
           window.removeEventListener("pointercancel", onUp);
+          if (dragRaf) cancelAnimationFrame(dragRaf);
           try {
             if (ev.pointerId != null && zone.hasPointerCapture(ev.pointerId)) {
               zone.releasePointerCapture(ev.pointerId);
@@ -840,22 +1354,35 @@
           } catch {}
 
           if (!moved) {
-            coverFrame.classList.remove("is-folding");
-            canvas.classList.add("hidden");
-            animateFlip(direction, targetPage, null, cornerV);
+            animateFlip(direction, targetPage, initialPeekPt, cornerV);
             return;
           }
 
-          const dx = ev.clientX - startClientX;
-          const threshold = cfg.pageW * 0.22;
-          const shouldComplete = direction === "next" ? -dx > threshold : dx > threshold;
+          const now = performance.now();
+          const first = samples[0];
+          const dt = Math.max(1, now - first.t);
+          const vxSigned = (ev.clientX - first.x) / dt;
+          const forwardVel = direction === "next" ? -vxSigned : vxSigned;
+
+          const foldTravel = Math.abs(cfg.ox - lastPt.x) / Math.max(1, cfg.pageW * 2);
+          const shouldComplete =
+            forwardVel > 0.38 ||
+            (foldTravel > 0.20 && forwardVel > -0.22);
 
           if (shouldComplete) {
-            animateFlip(direction, targetPage, lastPt, cornerV);
+            animateFoldTransition(cfg, {
+              startPos: lastPt,
+              startShift: curShift,
+              releaseVelocity: Math.max(0, forwardVel),
+              isCancel: false,
+            });
           } else {
-            coverFrame.classList.remove("is-folding");
-            canvas.classList.add("hidden");
-            renderBookSpread();
+            animateFoldTransition(cfg, {
+              startPos: lastPt,
+              startShift: curShift,
+              releaseVelocity: Math.abs(forwardVel),
+              isCancel: true,
+            });
           }
         };
 
@@ -868,13 +1395,12 @@
     attachDrag(rightZone, "next");
     attachDrag(leftZone, "prev");
 
-    // Mobile Single-Page Mode: Full-Page Swipe & Left/Right Edge Tap
+    // Mobile Single-Page Mode (< 820px): True Left-Spine Swipe, Flick & Edge Tap
     const bookContainer = el("book-container");
     bookContainer.addEventListener("pointerdown", (e) => {
       if (!isSingleMode() || state.pinMode || state.zoom > 1 || state.isFlipping || !state.book) return;
       if (e.target.closest(".page-pin")) return;
 
-      const total = state.book.page_count;
       const startX = e.clientX;
       const startY = e.clientY;
       const rect = bookContainer.getBoundingClientRect();
@@ -884,6 +1410,9 @@
       let cfg = null;
       let ctx = null;
       let lastPt = null;
+      let dragRaf = 0;
+      let pendingEv = null;
+      const samples = [{ x: e.clientX, t: performance.now() }];
 
       try {
         if (e.pointerId != null) bookContainer.setPointerCapture(e.pointerId);
@@ -891,47 +1420,64 @@
 
       preloadNearbyImages();
 
+      const renderMobileFrame = () => {
+        dragRaf = 0;
+        if (!pendingEv || !cfg || !ctx) return;
+        const ev = pendingEv;
+        const dx = ev.clientX - startX;
+        const swipeSpan = Math.max(140, cfg.pageW * 0.92);
+
+        let synthX;
+        if (direction === "next") {
+          const prog = Math.max(0.02, Math.min(0.96, -dx / swipeSpan));
+          synthX = cfg.pageW - prog * (cfg.pageW * 2);
+        } else {
+          const prog = Math.max(0.04, Math.min(0.96, dx / swipeSpan));
+          synthX = -cfg.pageW + prog * (cfg.pageW * 2);
+        }
+
+        const localY = Math.max(10, Math.min(cfg.totalH - 10, ev.clientY - rect.top));
+        lastPt = constrainFoldPoint(synthX, localY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
+        drawPaperFoldFrame(ctx, { ...cfg, px: lastPt.x, py: lastPt.y });
+      };
+
       const onMove = (ev) => {
+        const now = performance.now();
+        samples.push({ x: ev.clientX, t: now });
+        while (samples.length > 6 && now - samples[0].t > 90) samples.shift();
+
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
+
         if (!direction) {
           if (Math.hypot(dx, dy) < 8) return;
           direction = dx < 0 ? "next" : "prev";
-          if (direction === "next" && state.currentPage >= total) {
+          if ((direction === "next" && !canTurnNext()) || (direction === "prev" && !canTurnPrev())) {
             direction = "blocked";
             return;
           }
-          if (direction === "prev" && state.currentPage <= 1) {
-            direction = "blocked";
+          if (prefersReducedMotion()) {
+            direction = "reduced";
             return;
           }
-          const targetPage = direction === "next"
-            ? Math.min(total, state.currentPage + 1)
-            : Math.max(1, state.currentPage - 1);
+          const targetPage = direction === "next" ? getNextTargetPage() : getPrevTargetPage();
           cfg = prepareFoldConfig(direction, targetPage, cornerV);
           ctx = setupRetinaCanvas(canvas, cfg.totalW, cfg.totalH).ctx;
-          coverFrame.classList.add("is-folding");
+          coverFrame.classList.add("is-folding", "is-js-animating");
           canvas.classList.remove("hidden");
+          playFlipSound(0.55);
         }
-        if (direction === "blocked" || !cfg) return;
 
-        // Map horizontal swipe distance across full page width
-        const swipeSpan = Math.max(120, cfg.pageW);
-        const prog = direction === "next"
-          ? Math.max(0.04, Math.min(0.95, -dx / swipeSpan))
-          : Math.max(0.04, Math.min(0.95, dx / swipeSpan));
-        const synthX = direction === "next"
-          ? cfg.totalW - prog * (cfg.totalW * 1.45)
-          : prog * (cfg.totalW * 1.45);
-        const localY = Math.max(12, Math.min(cfg.totalH - 12, ev.clientY - rect.top));
-        lastPt = constrainFoldPoint(synthX, localY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
-        drawPaperFoldFrame(ctx, { ...cfg, px: lastPt.x, py: lastPt.y });
+        if (direction === "blocked" || direction === "reduced" || !cfg) return;
+        pendingEv = ev;
+        if (!dragRaf) dragRaf = requestAnimationFrame(renderMobileFrame);
       };
 
       const onUp = (ev) => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
+        if (dragRaf) cancelAnimationFrame(dragRaf);
         try {
           if (ev.pointerId != null && bookContainer.hasPointerCapture(ev.pointerId)) {
             bookContainer.releasePointerCapture(ev.pointerId);
@@ -939,30 +1485,44 @@
         } catch {}
 
         if (!direction) {
-          // Simple tap on left 35% -> prev, right 65% -> next
           const tapRelX = (ev.clientX - rect.left) / Math.max(1, rect.width);
           if (tapRelX < 0.35) goPrev();
           else goNext();
           return;
         }
 
-        if (direction === "blocked" || !cfg) {
-          coverFrame.classList.remove("is-folding");
+        if (direction === "reduced") {
+          const dx = ev.clientX - startX;
+          if (dx < -35 && canTurnNext()) runReducedMotionTurn(getNextTargetPage());
+          else if (dx > 35 && canTurnPrev()) runReducedMotionTurn(getPrevTargetPage());
+          return;
+        }
+
+        if (direction === "blocked" || !cfg || !lastPt) {
+          coverFrame.classList.remove("is-folding", "is-js-animating");
           canvas.classList.add("hidden");
           return;
         }
 
+        const now = performance.now();
+        const first = samples[0];
+        const dt = Math.max(1, now - first.t);
+        const vxSigned = (ev.clientX - first.x) / dt;
+        const forwardVel = direction === "next" ? -vxSigned : vxSigned;
         const dx = ev.clientX - startX;
-        const threshold = Math.min(55, cfg.pageW * 0.16);
-        const shouldComplete = direction === "next" ? -dx > threshold : dx > threshold;
+        const distThreshold = Math.min(58, cfg.pageW * 0.17);
+        const passedDist = direction === "next" ? -dx > distThreshold : dx > distThreshold;
 
-        if (shouldComplete) {
-          animateFlip(direction, cfg.targetPage, lastPt, cornerV);
-        } else {
-          coverFrame.classList.remove("is-folding");
-          canvas.classList.add("hidden");
-          renderBookSpread();
-        }
+        const shouldComplete =
+          forwardVel > 0.34 ||
+          (passedDist && forwardVel > -0.20);
+
+        animateFoldTransition(cfg, {
+          startPos: lastPt,
+          startShift: 0,
+          releaseVelocity: Math.abs(forwardVel),
+          isCancel: !shouldComplete,
+        });
       };
 
       window.addEventListener("pointermove", onMove);
@@ -1816,7 +2376,7 @@
       });
       range.addEventListener("change", (e) => {
         if (peek) peek.classList.add("hidden");
-        goToPage(Number(e.target.value));
+        jumpToPage(Number(e.target.value));
       });
     }
 
