@@ -908,7 +908,8 @@
     }
 
     const sX = startPos ? startPos.x : cfg.naturalStartX;
-    const sY = startPos ? startPos.y : (cfg.cy === 0 ? 16 : cfg.totalH - 16);
+    // Click turns start 3px from the corner: further in tilts the page above the book edge
+    const sY = startPos ? startPos.y : (cfg.cy === 0 ? 3 : cfg.totalH - 3);
     const eX = isCancel ? cfg.cancelEndX : cfg.naturalEndX;
     const eY = cfg.cy;
 
@@ -928,8 +929,9 @@
       duration = cfg.isCoverTransition ? 620 : 540;
     }
 
-    // Scale vertical arch proportionally to remaining travel so near-complete drags never spike upward
-    const archScale = isCancel ? remRatio * 0.35 : (startPos ? Math.pow(remRatio, 0.85) : 1);
+    // Click and arrow turns stay flat: an arch tilted the page so its corners rose above the book.
+    // Drag releases keep a small arch scaled to the remaining travel, so they follow the finger.
+    const archScale = isCancel ? remRatio * 0.35 : (startPos ? Math.pow(remRatio, 0.85) : 0);
     const maxArch = cfg.totalH * 0.135 * archScale;
     const t0 = performance.now();
 
