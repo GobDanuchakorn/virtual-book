@@ -1580,6 +1580,8 @@
     } else {
       badge.classList.add("hidden");
     }
+    // The badge is aria-hidden, so screen readers get the count from the button name
+    el("btn-notes").setAttribute("aria-label", notes.length ? `${notes.length} notes` : "Notes");
 
     renderPagePins(getSpreadForPage(state.currentPage, state.book.page_count));
 

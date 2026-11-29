@@ -1921,7 +1921,7 @@ button, input, select, textarea {
 .pager {
   background: var(--surface-sunk);
   border: 1px solid var(--line);
-  color: var(--ink-500);
+  color: var(--ink-700);
   border-radius: 999px;
   padding: 3px 10px;
 }
