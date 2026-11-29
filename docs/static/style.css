@@ -539,7 +539,7 @@ html, body {
 
 .page-slot img {
   display: block;
-  max-height: calc(100vh - var(--toolbar-h) - 68px);
+  max-height: calc(100vh - var(--toolbar-h) - 140px);
   max-width: 44vw;
   width: auto;
   height: auto;
@@ -1877,11 +1877,11 @@ html, body {
 
 [data-theme="lamp"] .page-slot img,
 [data-theme="lamp"] .fold-canvas {
-  filter: sepia(0.06) brightness(0.94);
+  filter: sepia(0.06) brightness(0.86);
 }
 
 html, body {
-  font-family: "Inter", "IBM Plex Sans Thai Looped", system-ui, -apple-system, sans-serif;
+  font-family: "IBM Plex Sans Thai Looped", "Inter", "Kanit", system-ui, -apple-system, sans-serif;
   color: var(--ink-900);
   background: var(--stage-1);
 }
