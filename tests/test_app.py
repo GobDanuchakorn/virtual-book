@@ -67,16 +67,12 @@ def test_pdf_upload_search_and_download(client):
     assert len(hits) == 1
     assert hits[0]["page"] == 2
 
-    # Built-in Gobg AI Co-Reader summary pin on page 2
-    ai_res = client.post(
-        f"/api/books/{book['id']}/ask-ai",
-        json={"page": 2, "prompt": "Key Clinical Takeaways"},
+    # Pinned note on page 2 for the annotated export
+    note_res = client.post(
+        f"/api/books/{book['id']}/notes",
+        json={"page": 2, "author": "Dan", "text": "Cardiology follow-up", "x": 50, "y": 40},
     )
-    assert ai_res.status_code == 201
-    ai_note = ai_res.get_json()["note"]
-    assert ai_note["author"] == "Gobg AI"
-    assert ai_note["page"] == 2
-    assert "Cardiology" in ai_note["text"]
+    assert note_res.status_code == 201
 
     # Export Annotated PDF with embedded pins
     ann_res = client.get(f"/api/books/{book['id']}/export-annotated-pdf")

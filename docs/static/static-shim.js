@@ -243,31 +243,6 @@
       return jsonResp({ notes: b.notes }, 201);
     }
 
-    const mAi = path.match(/^\/api\/books\/([^/]+)\/ask-ai$/);
-    if (mAi && method === "POST") {
-      const b = memBooks.get(decodeURIComponent(mAi[1]));
-      const body = JSON.parse(init.body || "{}");
-      const page = Number(body.page || 1);
-      const prompt = body.prompt || "Key Takeaways";
-      const rec = (b.text_records || []).find((r) => r.page === page);
-      const words = (rec?.text || "Visual folio page").split(/\s+/);
-      const summary = `${prompt} (p.${page}): ${words.slice(0, 26).join(" ")}...`;
-      const existing = b.notes.filter((n) => n.page === page && n.x != null);
-      const note = {
-        id: "note-" + Math.random().toString(36).slice(2, 9),
-        page,
-        author: "Gobg AI",
-        text: summary,
-        color: "hermes",
-        x: 82.0,
-        y: Math.min(85, 24 + existing.length * 14),
-        replies: [],
-        created_at: new Date().toISOString(),
-      };
-      b.notes.push(note);
-      saveBookNotes(b.id, b.notes);
-      return jsonResp({ note, notes: b.notes }, 201);
-    }
 
     const mSession = path.match(/^\/api\/books\/([^/]+)\/session$/);
     if (mSession) {

@@ -506,64 +506,6 @@ def create_app(books_dir: Path | None = None) -> Flask:
             snapshot = dict(bucket)
         return jsonify({"ok": True, "readers": snapshot, "room": room_id})
 
-    @app.post("/api/books/<raw_id>/ask-ai")
-    def ask_ai_coreader(raw_id: str):
-        book_id = _safe_book_id(raw_id)
-        if not book_id:
-            return jsonify({"error": "Invalid book ID"}), 400
-        book_dir = target_books_dir / book_id
-        if not book_dir.exists():
-            return jsonify({"error": "Book not found"}), 404
-
-        body = request.get_json(silent=True) or {}
-        page = max(1, int(body.get("page") or 1))
-        prompt = (body.get("prompt") or "Summarize key takeaways").strip()
-
-        text_records = _load_json(book_dir / "text.json", [])
-        page_text = next((r.get("text", "") for r in text_records if r.get("page") == page), "").strip()
-
-        if PHI_PATTERN.search(page_text) and not body.get("confirm_phi"):
-            return jsonify({
-                "error": "Patient identifier (HN/MRN/DOB) detected on this page. AI summary paused for PDPA/PHI safety."
-            }), 422
-
-        if not page_text:
-            summary = f"[{prompt}] Visual page {page} (no embedded text layer). Add a manual pin to annotate key visual details."
-        else:
-            words = page_text.split()
-            p_lower = prompt.lower()
-            if "check" in p_lower or "action" in p_lower:
-                chunk1 = " ".join(words[:14])
-                chunk2 = " ".join(words[14:28]) if len(words) > 14 else "Review page metrics"
-                summary = f"Action Checklist (p.{page}):\n• Verify: {chunk1}\n• Follow-up: {chunk2}"
-            elif "clinical" in p_lower or "takeaway" in p_lower:
-                excerpt = " ".join(words[:26]) + ("..." if len(words) > 26 else "")
-                summary = f"Key Takeaway (p.{page}): {excerpt}"
-            else:
-                excerpt = " ".join(words[:28]) + ("..." if len(words) > 28 else "")
-                summary = f"Co-Reader Summary ({prompt}): {excerpt}"
-
-        notes_path = book_dir / "notes.json"
-        with get_book_lock(book_id):
-            notes = _load_json(notes_path, [])
-            existing_on_page = [n for n in notes if n.get("page") == page and n.get("x") is not None]
-            pin_y = min(85.0, 24.0 + len(existing_on_page) * 14.0)
-
-            note = {
-                "id": f"note-{uuid.uuid4().hex[:8]}",
-                "page": page,
-                "author": "Gobg AI",
-                "text": summary,
-                "color": "hermes",
-                "x": 82.0,
-                "y": pin_y,
-                "replies": [],
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-            notes.append(note)
-            _save_json(notes_path, notes)
-        _write_audit_log(audit_log_path, "ask_ai", book_id, page=page)
-        return jsonify({"note": note, "notes": notes}), 201
 
     @app.delete("/api/books/<raw_id>/notes/<note_id>")
     def delete_note(raw_id: str, note_id: str):

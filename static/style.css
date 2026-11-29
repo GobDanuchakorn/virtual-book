@@ -1218,7 +1218,7 @@ html, body {
   cursor: pointer;
 }
 
-/* Spine ribbon, flip drop shadow, and AI Co-Reader bar */
+/* Spine ribbon and flip drop shadow */
 .book-spine {
   position: relative;
   width: 3px;
@@ -1246,38 +1246,8 @@ html, body {
   transition: opacity 0.2s ease;
 }
 
-.pill-ai {
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  color: #ffffff;
-  border-color: transparent;
-}
 
-.pill-ai:hover {
-  filter: brightness(1.08);
-}
-
-.ai-preset-bar {
-  background: #f5f3ff;
-  border: 1px solid #ddd6fe;
-  border-radius: 8px;
-  padding: 9px 10px;
-  margin-bottom: 12px;
-}
-
-.ai-preset-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #5b21b6;
-  margin-bottom: 6px;
-}
-
-.ai-preset-btns {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.btn-ai-chip {
+.btn-chip {
   flex: 1;
   padding: 5px 8px;
   border-radius: 6px;
@@ -1290,13 +1260,13 @@ html, body {
   transition: background 0.15s, color 0.15s;
 }
 
-.btn-ai-chip:hover:not(:disabled) {
+.btn-chip:hover:not(:disabled) {
   background: #7c3aed;
   color: #ffffff;
   border-color: #7c3aed;
 }
 
-.btn-ai-chip:disabled {
+.btn-chip:disabled {
   opacity: 0.5;
   cursor: wait;
 }
@@ -1423,12 +1393,6 @@ html, body {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
-.pill-ai {
-  background: linear-gradient(135deg, #c59b27 0%, #8f6b10 100%);
-  color: #0c0f14;
-  border: 1px solid #f3e5ab;
-  font-weight: 700;
-}
 
 /* Real-Time Conical Paper-Fold Canvas Overlay */
 .fold-canvas {
@@ -1636,16 +1600,6 @@ html, body {
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
-.pill-ai {
-  background: #0f172a;
-  color: #ffffff;
-  border: 1px solid #0f172a;
-  font-weight: 600;
-}
-
-.pill-ai:hover {
-  background: #1e293b;
-}
 
 .book-cover-frame.is-folding .page-slot,
 .book-cover-frame.is-folding .book-spine,
@@ -2210,16 +2164,6 @@ button, input, select, textarea {
   color: var(--accent);
 }
 
-.pill-ai {
-  background: linear-gradient(135deg, var(--plum-600) 0%, var(--rose-500) 100%);
-  color: #ffffff;
-  border: none;
-}
-
-.pill-ai:hover {
-  color: #ffffff;
-  filter: brightness(1.06);
-}
 
 /* Zoom HUD */
 .zoom-hud {
@@ -2284,28 +2228,6 @@ button, input, select, textarea {
   border-bottom-color: var(--line);
 }
 
-.ai-context-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.ai-context-chip {
-  background: var(--accent-50);
-  color: var(--accent-hover);
-  border: 1px solid var(--accent-100);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 150ms ease;
-}
-
-.ai-context-chip:hover {
-  background: var(--accent-100);
-}
 
 /* Mobile Bottom Sheet Sidebars & 44px Targets */
 @media (max-width: 767px) {
@@ -2518,5 +2440,111 @@ button, input, select, textarea {
   .book-viewport {
     box-sizing: border-box;
     padding-bottom: 72px;
+  }
+}
+
+/* ===== Responsive fit: phones, tablets, short landscape ===== */
+/* One breakpoint for single-page mode, shared with app.js isSingleMode(). */
+
+.tb-btn {
+  white-space: nowrap;
+}
+
+/* Toolbar labels only where they fit on one line */
+@media (max-width: 1100px) {
+  .top-toolbar .hide-sm {
+    display: none !important;
+  }
+}
+
+/* Phones: the reader dock already shows "2 / 4", so drop the toolbar pager */
+@media (max-width: 480px) {
+  .topbar-pager {
+    display: none;
+  }
+}
+
+/* Touch-size targets */
+@media (max-width: 1024px), (pointer: coarse) {
+  .dock-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .zoom-hud button {
+    min-width: 40px;
+    height: 40px;
+  }
+  /* The 44px dock buttons make the dock taller than the 72px desktop clearance */
+  .book-viewport {
+    padding-bottom: 88px;
+  }
+}
+
+/* Small phones: the dock has its own prev/next, side arrows would sit on it */
+@media (max-width: 480px) {
+  .nav-prev,
+  .nav-next {
+    display: none;
+  }
+}
+
+/* Single-page mode: keep the page above the dock (scrubber + note pills) */
+@media (max-width: 820px) {
+  :root {
+    --dock-room: 120px;
+  }
+  .stage {
+    padding-bottom: 8px;
+  }
+  .book-viewport {
+    box-sizing: border-box;
+    padding-bottom: var(--dock-room);
+  }
+  .book-container.single-cover .page-slot img,
+  .book-container.single-mode .page-slot img,
+  .page-slot img {
+    max-height: calc(100dvh - var(--toolbar-h) - var(--dock-room) - 16px);
+  }
+  .zoom-hud {
+    top: calc(var(--toolbar-h) + 10px);
+    bottom: auto;
+  }
+}
+
+/* Short landscape (phones on their side): one-row dock, icon-only pills */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --toolbar-h: 44px;
+    --dock-room: 72px;
+  }
+  .reader-dock {
+    flex-direction: row;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .stage-footer {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .stage-footer .pill-btn span {
+    display: none;
+  }
+  .stage-footer .pill-btn {
+    padding: 10px;
+  }
+  .stage {
+    padding-bottom: 8px;
+  }
+  .book-viewport {
+    box-sizing: border-box;
+    padding-bottom: var(--dock-room);
+  }
+  .book-container.single-cover .page-slot img,
+  .book-container.single-mode .page-slot img,
+  .page-slot img {
+    max-height: calc(100dvh - var(--toolbar-h) - var(--dock-room) - 16px);
+  }
+  .zoom-hud {
+    top: calc(var(--toolbar-h) + 8px);
+    bottom: auto;
   }
 }

@@ -43,7 +43,9 @@
   }
 
   function isSingleMode() {
-    return window.innerWidth < 820;
+    // Narrow screens read one page at a time; phones on their side are short, not narrow, so they keep the spread.
+    return window.matchMedia("(max-width: 820px)").matches
+      && !window.matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
   }
 
   function isSameSpread(a, b) {
@@ -404,7 +406,6 @@
     updateHash();
     pushSessionHeartbeat();
     if (typeof syncEditorialDock === "function") syncEditorialDock(state.currentPage, total);
-    if (typeof renderAiContextChips === "function") renderAiContextChips(state.currentPage);
   }
 
   const imgCache = new Map();
@@ -1961,37 +1962,6 @@
       if (!document.hidden) pollSession();
     });
 
-    window.__runAiPrompt = runAiCoReader;
-    async function runAiCoReader(promptText) {
-      if (!state.book) return;
-      toggleNotesPanel(true);
-      const chips = document.querySelectorAll(".btn-ai-chip");
-      chips.forEach((c) => (c.disabled = true));
-      try {
-        const res = await fetch(`/api/books/${state.book.id}/ask-ai`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ page: state.currentPage, prompt: promptText }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          state.book.notes = data.notes;
-          renderNotes();
-        } else {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || "AI summary could not be generated", true);
-        }
-      } catch {
-        showToast("Network error contacting AI Co-Reader", true);
-      } finally {
-        chips.forEach((c) => (c.disabled = false));
-      }
-    }
-
-    el("btn-ask-ai-pill").addEventListener("click", () => runAiCoReader("Key Clinical Takeaways"));
-    document.querySelectorAll(".btn-ai-chip").forEach((chip) => {
-      chip.addEventListener("click", () => runAiCoReader(chip.dataset.aiPrompt));
-    });
 
     // Co-reading modal
     el("reader-name-input").value = state.readerName;
@@ -2287,50 +2257,6 @@
     if (dNext) dNext.disabled = page >= total;
   }
 
-  const PAGE_AI_CHIPS = {
-    1: [
-      { label: "เจ็บไหม?", prompt: "เจาะชิ้นเนื้อเต้านมเจ็บไหม และฉีดยาชาช่วยอย่างไร" },
-      { label: "ใช้เวลานานเท่าไร?", prompt: "ขั้นตอนทั้งหมดใช้เวลากี่นาที และกลับบ้านได้เลยไหม" },
-      { label: "ส่วนใหญ่เป็นเนื้อร้ายไหม?", prompt: "โอกาสที่ก้อนจะไม่ใช่เนื้อร้ายมีมากน้อยแค่ไหน" },
-    ],
-    2: [
-      { label: "ต้องงดน้ำ-อาหารไหม?", prompt: "ก่อนมาตรวจต้องงดน้ำและอาหารหรือไม่" },
-      { label: "ยาละลายลิ่มเลือด", prompt: "ถ้าทานยาละลายลิ่มเลือดหรือวิตามินต้องทำอย่างไร" },
-      { label: "วันตรวจแต่งตัวอย่างไร?", prompt: "วันมาตรวจควรเตรียมเสื้อผ้าหรือ Sports Bra อย่างไร" },
-    ],
-    3: [
-      { label: "เสียงคลิกคืออะไร?", prompt: "เสียงคลิกเบาๆ ระหว่างเก็บชิ้นเนื้อคืออะไร น่ากลัวไหม" },
-      { label: "วางคลิปไทเทเนียม?", prompt: "คลิปไทเทเนียมจิ๋ว 2 มม. ปลอดภัยไหม และใช้ทำอะไร" },
-      { label: "ต้องเย็บแผลไหม?", prompt: "แผลขนาด 2-3 มม. ต้องเย็บแผลหรือไม่" },
-    ],
-    4: [
-      { label: "อาบน้ำได้เมื่อไร?", prompt: "หลังเจาะชิ้นเนื้อกี่ชั่วโมงจึงจะอาบน้ำได้" },
-      { label: "ปวดกินยาอะไรได้บ้าง?", prompt: "หลังตรวจทานยาแก้ปวดตัวไหนได้ และห้ามทานยาอะไร" },
-      { label: "อาการที่ต้องรีบพบแพทย์", prompt: "อาการผิดปกติแบบไหนที่ต้องติดต่อโรงพยาบาลทันที" },
-    ],
-  };
-
-  function renderAiContextChips(page) {
-    const box = el("ai-context-chips");
-    if (!box) return;
-    box.innerHTML = "";
-    const chips = PAGE_AI_CHIPS[page] || PAGE_AI_CHIPS[1];
-    chips.forEach((c) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "ai-context-chip";
-      btn.textContent = c.label;
-      btn.addEventListener("click", () => {
-        const presetBtn = document.querySelector(`[data-ai-prompt]`);
-        if (typeof window.__runAiPrompt === "function") {
-          window.__runAiPrompt(c.prompt);
-        } else if (presetBtn) {
-          el("note-text").value = c.prompt;
-        }
-      });
-      box.appendChild(btn);
-    });
-  }
 
   function initEditorialUX() {
     // 1. Reading-Lamp Mode
