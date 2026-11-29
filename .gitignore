@@ -6,3 +6,5 @@ __pycache__/
 *.bak
 .env*
 data/books/book-*
+static/videos/aipass_intro.mp4
+static/videos/procedure_summary_30s.mp4
