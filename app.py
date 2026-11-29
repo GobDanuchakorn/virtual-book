@@ -17,9 +17,15 @@ import fitz  # PyMuPDF
 from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 from PIL import Image, ImageOps
 
-from demo_generator import ensure_demo_book
-
 BASE_DIR = Path(__file__).resolve().parent
+DEMO_BOOK_SRC = BASE_DIR / "data" / "books" / "demo-wellness-guide"
+
+
+def seed_demo_book(books_dir: Path) -> None:
+    """Copy the committed demo book into books_dir if it is missing."""
+    dst = books_dir / DEMO_BOOK_SRC.name
+    if not dst.exists() and DEMO_BOOK_SRC.exists():
+        shutil.copytree(DEMO_BOOK_SRC, dst)
 DATA_DIR = BASE_DIR / "data"
 BOOKS_DIR = DATA_DIR / "books"
 
@@ -114,7 +120,7 @@ def create_app(books_dir: Path | None = None) -> Flask:
 
     target_books_dir = books_dir or BOOKS_DIR
     target_books_dir.mkdir(parents=True, exist_ok=True)
-    ensure_demo_book(target_books_dir)
+    seed_demo_book(target_books_dir)
 
     # Thread-safe per-book locks & isolated co-reading presence: { (book_id, room_id): { reader: { page, updated_at, ts } } }
     co_reading_sessions: dict[tuple[str, str], dict[str, dict]] = {}
