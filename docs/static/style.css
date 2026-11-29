@@ -2515,3 +2515,11 @@ button, input, select, textarea {
     display: none !important;
   }
 }
+
+/* Lift the centred book clear of the floating reader dock (desktop) */
+@media (min-width: 821px) {
+  .book-viewport {
+    box-sizing: border-box;
+    padding-bottom: 72px;
+  }
+}
