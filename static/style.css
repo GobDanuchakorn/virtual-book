@@ -452,7 +452,8 @@ html, body {
 .page-slot img {
   display: block;
   max-height: calc(100vh - var(--toolbar-h) - 140px);
-  max-width: 44vw;
+  /* Two pages + frame must clear the 58px side arrows on width-limited screens */
+  max-width: min(44vw, calc(50vw - 88px));
   width: auto;
   height: auto;
   object-fit: contain;
@@ -1020,18 +1021,6 @@ html, body {
   background: linear-gradient(to right, #94a3b8, #475569, #94a3b8);
 }
 
-.spine-ribbon {
-  position: absolute;
-  top: -6px;
-  left: -3px;
-  width: 9px;
-  height: 36px;
-  background: linear-gradient(180deg, #b91c1c 0%, #dc2626 100%);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
-  z-index: 8;
-}
-
 .flip-drop-shadow {
   position: absolute;
   inset: 0;
@@ -1135,12 +1124,6 @@ html, body {
 .book-spine {
   width: 4px;
   background: linear-gradient(to right, #85681a, #dfc267, #6b5312);
-}
-
-.spine-ribbon {
-  background: linear-gradient(180deg, #7f1d1d 0%, #991b1b 100%);
-  border-left: 1px solid rgba(223, 194, 103, 0.6);
-  border-right: 1px solid rgba(223, 194, 103, 0.6);
 }
 
 .nav-arrow {
@@ -1286,13 +1269,14 @@ html, body {
   overflow: visible;
 }
 
-/* When on single cover or whilst folding, hide outer dark frame so empty half is invisible */
+/* When on single cover or whilst folding, hide outer dark frame so empty half is invisible.
+   Padding is not touched here: dropping it while folding shrank the book at the start of
+   every spread turn and grew it back at the end. */
 .book-cover-frame.is-cover,
 .book-cover-frame.is-folding {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  padding: 0;
 }
 
 .book-container {
@@ -1328,14 +1312,6 @@ html, body {
 .book-spine {
   width: 2px;
   background: linear-gradient(to right, #cbd5e1, #64748b, #cbd5e1);
-}
-
-.spine-ribbon {
-  background: linear-gradient(180deg, #0d9488 0%, #0f766e 100%);
-  border: none;
-  width: 7px;
-  left: -2.5px;
-  height: 30px;
 }
 
 /* 80px bleed margin around fold-canvas so lifted corners and opening cover NEVER clip */
@@ -1772,12 +1748,6 @@ button, input, select, textarea {
   background: linear-gradient(to right, #8c7b9b, #efe9f4, #8c7b9b);
 }
 
-.spine-ribbon {
-  background: linear-gradient(180deg, var(--rose-500) 0%, var(--plum-600) 100%);
-  border-left: 1px solid rgba(255, 255, 255, 0.35);
-  border-right: 1px solid rgba(255, 255, 255, 0.35);
-}
-
 /* Navigation Arrows */
 .nav-arrow {
   background: var(--surface-glass);
@@ -2025,9 +1995,6 @@ button, input, select, textarea {
    ============================================================================ */
 
 .book-cover-frame {
-  --board-left: 0%;
-  --board-right: 0%;
-  --board-opacity: 1;
   position: relative;
   display: flex;
   align-items: stretch;
@@ -2049,31 +2016,6 @@ button, input, select, textarea {
 
 .book-cover-frame.is-js-animating {
   transition: none !important;
-}
-
-/* Split-capable cloth hardcover board behind occupied half(ves) only */
-.book-cover-frame::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--board-left, 0%);
-  right: var(--board-right, 0%);
-  border-radius: 7px;
-  background: linear-gradient(145deg, #4b396b 0%, #2f2147 100%);
-  border: 1px solid rgba(255, 253, 250, 0.18);
-  box-shadow:
-    var(--shadow-book),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  opacity: var(--board-opacity, 1);
-  pointer-events: none;
-  z-index: 0;
-  transition: opacity 180ms ease;
-}
-
-[data-theme="lamp"] .book-cover-frame::before {
-  background: linear-gradient(145deg, #3b2d54 0%, #211733 100%);
-  border-color: rgba(255, 232, 200, 0.14);
 }
 
 /* Soft ambient table contact shadow (modulated on dedicated #flip-drop-shadow instead of subtree var) */
@@ -2191,9 +2133,6 @@ button, input, select, textarea {
   .book-cover-frame,
   .book-cover-frame.is-cover {
     padding: 0 !important;
-  }
-  .book-cover-frame::before {
-    display: none !important;
   }
 }
 

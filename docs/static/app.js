@@ -55,13 +55,8 @@
     if (isSingleMode()) {
       return { left: null, right: p, single: true };
     }
-    if (p === 1) {
-      return { left: null, right: 1, single: true };
-    }
-    if (p === total && total % 2 === 0) {
-      return { left: total, right: null, single: true };
-    }
-    const left = p % 2 === 0 ? p : p - 1;
+    // No cover: pages pair as 1-2, 3-4, ...; an odd last page sits alone.
+    const left = p % 2 === 1 ? p : p - 1;
     const right = left + 1 <= total ? left + 1 : null;
     return { left, right, single: right === null };
   }
@@ -176,29 +171,20 @@
     applyZoomTransform();
   }
 
-  function syncHardcoverBoard(spread, flipAmount = 0) {
-    const coverFrame = el("book-cover-frame");
+  function syncDropShadow(spread, flipAmount = 0) {
     const dropShadow = el("flip-drop-shadow");
     const singleMobile = isSingleMode();
 
-    let boardLeft = "0%";
-    let boardRight = "0%";
     let shadowLeft = "4%";
     let shadowRight = "4%";
 
     if (!singleMobile) {
       if (!spread.left && spread.right) {
-        boardLeft = "50%";
         shadowLeft = "52%";
       } else if (spread.left && !spread.right) {
-        boardRight = "50%";
         shadowRight = "52%";
       }
     }
-
-    coverFrame.style.setProperty("--board-left", boardLeft);
-    coverFrame.style.setProperty("--board-right", boardRight);
-    coverFrame.style.setProperty("--board-opacity", "1");
 
     if (dropShadow) {
       dropShadow.classList.remove("hidden");
@@ -338,7 +324,7 @@
     spine.classList.toggle("is-spine-hidden", !(spread.left && spread.right) || singleMobile);
 
     updatePaperStacks(spread, total);
-    syncHardcoverBoard(spread, 0);
+    syncDropShadow(spread, 0);
 
     const noPrev = !canTurnPrev();
     const noNext = !canTurnNext();
@@ -889,33 +875,6 @@
     };
   }
 
-  function updateBoardDuringTransition(cfg, progress) {
-    const coverFrame = el("book-cover-frame");
-    if (cfg.isSingle) return;
-    if (!cfg.isCoverTransition) {
-      coverFrame.style.setProperty("--board-left", "0%");
-      coverFrame.style.setProperty("--board-right", "0%");
-      coverFrame.style.setProperty("--board-opacity", "1");
-      return;
-    }
-    // Smoothly fade hardcover board in at landing when opening cover, or fade out early when closing
-    const prevFull = !cfg.prevSpread.single;
-    const nextFull = !cfg.nextSpread.single;
-    if (!prevFull && nextFull) {
-      coverFrame.style.setProperty("--board-left", "0%");
-      coverFrame.style.setProperty("--board-right", "0%");
-      const alpha = Math.max(0, Math.min(1, (progress - 0.72) / 0.28));
-      coverFrame.style.setProperty("--board-opacity", alpha.toFixed(3));
-    } else if (prevFull && !nextFull) {
-      coverFrame.style.setProperty("--board-left", "0%");
-      coverFrame.style.setProperty("--board-right", "0%");
-      const alpha = Math.max(0, Math.min(1, 1 - progress / 0.28));
-      coverFrame.style.setProperty("--board-opacity", alpha.toFixed(3));
-    } else {
-      coverFrame.style.setProperty("--board-opacity", "0");
-    }
-  }
-
   function runReducedMotionTurn(targetPage) {
     const container = el("book-container");
     state.currentPage = targetPage;
@@ -997,7 +956,6 @@
       const overallProg = isCancel
         ? (1 - ease) * (1 - remRatio)
         : (1 - remRatio) + remRatio * ease;
-      updateBoardDuringTransition(cfg, overallProg);
 
       const clampedPt = constrainFoldPoint(curX, curY, cfg.spineX, cfg.cy, cfg.pageW, cfg.totalH);
       drawPaperFoldFrame(ctx, { ...cfg, px: clampedPt.x, py: clampedPt.y });
@@ -1111,7 +1069,7 @@
         coverFrame.classList.remove("is-folding", "is-cover-transition", "is-js-animating");
         canvas.classList.add("hidden");
         if (state.book) {
-          syncHardcoverBoard(getSpreadForPage(state.currentPage, state.book.page_count), 0);
+          syncDropShadow(getSpreadForPage(state.currentPage, state.book.page_count), 0);
         }
       }
     }
@@ -1192,7 +1150,6 @@
           peek.active = true;
           coverFrame.classList.add("is-folding");
           coverFrame.classList.toggle("is-cover-transition", cfg.isCoverTransition);
-          updateBoardDuringTransition(cfg, 0.02);
           canvas.classList.remove("hidden");
         }
 
@@ -1270,7 +1227,6 @@
 
           curShift = cfg.startShiftPct + (cfg.endShiftPct - cfg.startShiftPct) * dragProg;
           coverFrame.style.transform = `translateX(${curShift.toFixed(3)}%)`;
-          updateBoardDuringTransition(cfg, dragProg);
 
           const liveRectLeft = baseRect.left + ((curShift - cfg.startShiftPct) / 100) * cfg.coverFrameW;
           const localX = ev.clientX - liveRectLeft;
@@ -1979,8 +1935,9 @@
     range.style.setProperty("--p", `${pct}%`);
     if (cur) cur.textContent = String(page);
     if (tot) tot.textContent = String(total);
-    if (dPrev) dPrev.disabled = page <= 1;
-    if (dNext) dNext.disabled = page >= total;
+    // Same rule as the side arrows: a spread (1-2) can hold the first or last page
+    if (dPrev) dPrev.disabled = !canTurnPrev();
+    if (dNext) dNext.disabled = !canTurnNext();
   }
 
 
