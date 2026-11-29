@@ -11,13 +11,12 @@
   async function ensureInit() {
     if (initialized) return;
     initialized = true;
-    const [meta, text, seedNotes] = await Promise.all([
+    const [meta, text] = await Promise.all([
       origFetch("./books/demo-wellness-guide/meta.json").then((r) => r.json()),
       origFetch("./books/demo-wellness-guide/text.json").then((r) => r.json()),
-      origFetch("./books/demo-wellness-guide/notes.json").then((r) => r.json()),
     ]);
-    const savedNotes = localStorage.getItem("vb_notes_demo-wellness-guide");
-    const notes = savedNotes ? JSON.parse(savedNotes) : seedNotes;
+    // Notes were removed; drop any copy an earlier version saved in this browser
+    try { localStorage.removeItem("vb_notes_demo-wellness-guide"); } catch {}
     const v = encodeURIComponent(meta.edition || "1");
     const pages = [];
     for (let i = 1; i <= meta.page_count; i++) {
@@ -32,15 +31,8 @@
       ...meta,
       pages,
       text_records: text,
-      notes,
       download_url: "./books/demo-wellness-guide/Executive-Longevity-Compendium.pdf",
     });
-  }
-
-  function saveBookNotes(bookId, notes) {
-    try {
-      localStorage.setItem(`vb_notes_${bookId}`, JSON.stringify(notes));
-    } catch {}
   }
 
   function jsonResp(obj, status = 200) {
@@ -99,7 +91,6 @@
       created_at: new Date().toISOString(),
       pages,
       text_records,
-      notes: [],
       download_url: blobUrl,
     };
     memBooks.set(bookId, book);
@@ -132,7 +123,6 @@
       created_at: new Date().toISOString(),
       pages,
       text_records,
-      notes: [],
       download_url: pages[0].image_url,
     };
     memBooks.set(bookId, book);
@@ -198,59 +188,12 @@
       return jsonResp({ query: q, results });
     }
 
-    const mNotes = path.match(/^\/api\/books\/([^/]+)\/notes$/);
-    if (mNotes && method === "POST") {
-      const b = memBooks.get(decodeURIComponent(mNotes[1]));
-      const body = JSON.parse(init.body || "{}");
-      const note = {
-        id: "note-" + Math.random().toString(36).slice(2, 9),
-        page: Number(body.page || 1),
-        author: body.author || "Dan",
-        text: body.text || "",
-        x: body.x,
-        y: body.y,
-        replies: [],
-        created_at: new Date().toISOString(),
-      };
-      b.notes.push(note);
-      saveBookNotes(b.id, b.notes);
-      return jsonResp({ note, notes: b.notes }, 201);
-    }
-
-    const mDelNote = path.match(/^\/api\/books\/([^/]+)\/notes\/([^/]+)$/);
-    if (mDelNote && method === "DELETE") {
-      const b = memBooks.get(decodeURIComponent(mDelNote[1]));
-      b.notes = b.notes.filter((n) => n.id !== mDelNote[2]);
-      saveBookNotes(b.id, b.notes);
-      return jsonResp({ notes: b.notes });
-    }
-
-    const mReply = path.match(/^\/api\/books\/([^/]+)\/notes\/([^/]+)\/replies$/);
-    if (mReply && method === "POST") {
-      const b = memBooks.get(decodeURIComponent(mReply[1]));
-      const body = JSON.parse(init.body || "{}");
-      const target = b.notes.find((n) => n.id === mReply[2]);
-      if (target) {
-        target.replies = target.replies || [];
-        target.replies.push({
-          id: "rep-" + Math.random().toString(36).slice(2, 9),
-          author: body.author || "Dan",
-          text: body.text || "",
-          created_at: new Date().toISOString(),
-        });
-        saveBookNotes(b.id, b.notes);
-      }
-      return jsonResp({ notes: b.notes }, 201);
-    }
-
-
     const mSession = path.match(/^\/api\/books\/([^/]+)\/session$/);
     if (mSession) {
       const b = memBooks.get(decodeURIComponent(mSession[1]));
       const reader = localStorage.getItem("vb_reader_name") || "Dan";
       return jsonResp({
         readers: { [reader]: { page: 1, updated_at: new Date().toISOString() } },
-        notes: b ? b.notes : [],
       });
     }
 

@@ -15,10 +15,7 @@
     dragStartY: 0,
     uploadMode: "pdf",
     leftPanel: null,
-    rightPanelOpen: false,
     audioCtx: null,
-    pinMode: false,
-    pendingPin: null, // { page, x, y }
     readerName: localStorage.getItem("vb_reader_name") || "Dan",
     followSync: false,
     readers: {},
@@ -244,38 +241,6 @@
     }
   }
 
-  function renderPagePins(spread) {
-    const leftLayer = el("pins-left");
-    const rightLayer = el("pins-right");
-    leftLayer.innerHTML = "";
-    rightLayer.innerHTML = "";
-    if (!state.book) return;
-
-    const notes = state.book.notes || [];
-    notes.forEach((note, idx) => {
-      if (note.x == null || note.y == null) return;
-      let targetLayer = null;
-      if (spread.left === note.page) targetLayer = leftLayer;
-      else if (spread.right === note.page) targetLayer = rightLayer;
-      if (!targetLayer) return;
-
-      const pin = document.createElement("button");
-      pin.type = "button";
-      const isHermes = (note.author || "").toLowerCase().startsWith("hermes") || (note.author || "").toLowerCase().includes("ai");
-      pin.className = "page-pin" + (isHermes ? " hermes" : "");
-      pin.style.left = `${note.x}%`;
-      pin.style.top = `${note.y}%`;
-      pin.title = `${note.author || "Reader"}: ${note.text}`;
-      pin.setAttribute("aria-label", `Pin ${idx + 1} by ${note.author || "Reader"} on page ${note.page}`);
-      pin.innerHTML = `<span>${idx + 1}</span>`;
-      pin.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleNotesPanel(true);
-      });
-      targetLayer.appendChild(pin);
-    });
-  }
-
   const CANVAS_PAD = 80;
 
   function getCoverShiftPercent(spread) {
@@ -374,7 +339,6 @@
 
     updatePaperStacks(spread, total);
     syncHardcoverBoard(spread, 0);
-    renderPagePins(spread);
 
     const noPrev = !canTurnPrev();
     const noNext = !canTurnNext();
@@ -390,11 +354,6 @@
       const p = Number(node.dataset.page);
       node.classList.toggle("active", activePages.has(p));
     });
-
-    const noteSelect = el("note-page-select");
-    if (noteSelect && noteSelect.options.length === total) {
-      noteSelect.value = String(state.currentPage);
-    }
 
     const announce = el("sr-page-announce");
     if (announce) {
@@ -1197,7 +1156,6 @@
         if (
           isSingleMode() ||
           prefersReducedMotion() ||
-          state.pinMode ||
           state.zoom > 1 ||
           state.isFlipping ||
           !state.book ||
@@ -1255,7 +1213,7 @@
 
       zone.addEventListener("pointerdown", (e) => {
         if (isSingleMode()) return;
-        if (state.pinMode || state.zoom > 1 || state.isFlipping || !state.book) return;
+        if (state.zoom > 1 || state.isFlipping || !state.book) return;
         if (direction === "next" && !canTurnNext()) return;
         if (direction === "prev" && !canTurnPrev()) return;
 
@@ -1399,7 +1357,7 @@
     // Mobile Single-Page Mode (< 820px): True Left-Spine Swipe, Flick & Edge Tap
     const bookContainer = el("book-container");
     bookContainer.addEventListener("pointerdown", (e) => {
-      if (!isSingleMode() || state.pinMode || state.zoom > 1 || state.isFlipping || !state.book) return;
+      if (!isSingleMode() || state.zoom > 1 || state.isFlipping || !state.book) return;
       if (e.target.closest(".page-pin")) return;
 
       const startX = e.clientX;
@@ -1551,139 +1509,6 @@
     });
   }
 
-  function renderNotes() {
-    const list = el("notes-list");
-    const badge = el("notes-badge");
-    const select = el("note-page-select");
-    if (document.activeElement && list.contains(document.activeElement) && document.activeElement.tagName === "INPUT") {
-      return;
-    }
-    list.innerHTML = "";
-
-    if (!state.book) return;
-
-    if (select.options.length !== state.book.page_count) {
-      select.innerHTML = "";
-      for (let i = 1; i <= state.book.page_count; i++) {
-        const opt = document.createElement("option");
-        opt.value = String(i);
-        opt.textContent = `Page ${i}`;
-        select.appendChild(opt);
-      }
-    }
-    select.value = String(state.pendingPin?.page || state.currentPage);
-
-    const notes = state.book.notes || [];
-    if (notes.length > 0) {
-      badge.textContent = String(notes.length);
-      badge.classList.remove("hidden");
-    } else {
-      badge.classList.add("hidden");
-    }
-    // The badge is aria-hidden, so screen readers get the count from the button name
-    el("btn-notes").setAttribute("aria-label", notes.length ? `${notes.length} notes` : "Notes");
-
-    renderPagePins(getSpreadForPage(state.currentPage, state.book.page_count));
-
-    if (notes.length === 0) {
-      list.innerHTML = '<div class="muted-note">No notes yet. Add one above or pin on a page!</div>';
-      return;
-    }
-
-    notes.forEach((note, idx) => {
-      const author = note.author || "Reader";
-      const isHermes = author.toLowerCase().startsWith("hermes") || author.toLowerCase().includes("ai");
-      const card = document.createElement("div");
-      card.className = "note-card" + (isHermes ? " hermes" : "");
-      card.setAttribute("role", "button");
-      card.setAttribute("tabindex", "0");
-      card.setAttribute("aria-label", `Note ${idx + 1} by ${author} on page ${note.page}`);
-      card.innerHTML = `
-        <div class="note-card-head">
-          <span><span class="note-author-tag"></span>#${idx + 1} • Page ${note.page}${note.x != null ? " (Pinned)" : ""}</span>
-          <button type="button" class="note-delete" title="Delete note">&times;</button>
-        </div>
-        <div class="note-card-body"></div>
-        <div class="note-replies"></div>
-        <form class="note-reply-form">
-          <input type="text" placeholder="Reply..." required />
-          <button type="submit">Send</button>
-        </form>
-      `;
-      card.querySelector(".note-author-tag").textContent = author;
-      card.querySelector(".note-card-body").textContent = note.text;
-
-      const repliesBox = card.querySelector(".note-replies");
-      const replies = note.replies || [];
-      if (replies.length === 0) {
-        repliesBox.classList.add("hidden");
-      } else {
-        replies.forEach((r) => {
-          const item = document.createElement("div");
-          item.className = "note-reply-item";
-          item.innerHTML = `<strong></strong>: <span></span>`;
-          item.querySelector("strong").textContent = r.author || "Reader";
-          item.querySelector("span").textContent = r.text;
-          repliesBox.appendChild(item);
-        });
-      }
-
-      card.addEventListener("click", (e) => {
-        if (e.target.closest(".note-delete") || e.target.closest(".note-reply-form")) return;
-        jumpToPage(note.page);
-      });
-      card.addEventListener("keydown", (e) => {
-        if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          jumpToPage(note.page);
-        }
-      });
-
-      card.querySelector(".note-delete").addEventListener("click", async () => {
-        try {
-          const res = await fetch(`/api/books/${state.book.id}/notes/${note.id}`, { method: "DELETE" });
-          if (res.ok) {
-            const data = await res.json();
-            state.book.notes = data.notes;
-            renderNotes();
-          } else {
-            const err = await res.json().catch(() => ({}));
-            showToast(err.error || "Failed to delete note", true);
-          }
-        } catch {
-          showToast("Network error deleting note", true);
-        }
-      });
-
-      card.querySelector(".note-reply-form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const input = e.target.querySelector("input");
-        const replyText = input.value.trim();
-        if (!replyText) return;
-        try {
-          const res = await fetch(`/api/books/${state.book.id}/notes/${note.id}/replies`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ author: state.readerName, text: replyText }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            state.book.notes = data.notes;
-            renderNotes();
-          } else {
-            const err = await res.json().catch(() => ({}));
-            showToast(err.error || "Failed to save reply", true);
-          }
-        } catch {
-          showToast("Network error saving reply", true);
-        }
-      });
-
-      list.appendChild(card);
-    });
-  }
-
   async function pushSessionHeartbeat() {
     if (!state.book) return;
     try {
@@ -1707,11 +1532,6 @@
 
       const names = Object.keys(state.readers);
       el("collab-label").textContent = names.length > 1 ? `Co-Read (${names.length})` : "Co-Read";
-
-      if (data.notes && JSON.stringify(data.notes) !== JSON.stringify(state.book.notes)) {
-        state.book.notes = data.notes;
-        renderNotes();
-      }
 
       if (state.followSync) {
         const other = names.find((n) => n !== state.readerName);
@@ -1767,7 +1587,6 @@
     document.title = `${state.book.title} — Virtual Book`;
 
     renderThumbnails();
-    renderNotes();
     renderBookSpread();
     imgCache.clear();
     preloadNearbyImages();
@@ -1803,25 +1622,6 @@
     if (panelName === "search") {
       setTimeout(() => el("search-input").focus(), 50);
     }
-  }
-
-  function toggleNotesPanel(forceOpen) {
-    const sidebar = el("right-sidebar");
-    const shouldOpen = typeof forceOpen === "boolean" ? forceOpen : sidebar.classList.contains("hidden");
-    sidebar.classList.toggle("hidden", !shouldOpen);
-    el("btn-notes").classList.toggle("active", shouldOpen);
-    state.rightPanelOpen = shouldOpen;
-    if (shouldOpen) {
-      el("note-page-select").value = String(state.pendingPin?.page || state.currentPage);
-    }
-  }
-
-  function setPinMode(enabled) {
-    state.pinMode = enabled;
-    el("btn-pin-mode").classList.toggle("active", enabled);
-    el("pin-mode-label").textContent = enabled ? "Click page to pin..." : "Pin on page";
-    el("page-left-slot").classList.toggle("pin-placing", enabled);
-    el("page-right-slot").classList.toggle("pin-placing", enabled);
   }
 
   function renderLibraryModal() {
@@ -1892,31 +1692,6 @@
     el("btn-last").addEventListener("click", () => state.book && jumpToPage(state.book.page_count));
     setupDragToFlip();
 
-    // Page Pin Placement
-    el("btn-pin-mode").addEventListener("click", () => setPinMode(!state.pinMode));
-    [
-      { slotId: "page-left-slot", side: "left" },
-      { slotId: "page-right-slot", side: "right" },
-    ].forEach(({ slotId, side }) => {
-      el(slotId).addEventListener("click", (e) => {
-        if (!state.pinMode || !state.book) return;
-        const spread = getSpreadForPage(state.currentPage, state.book.page_count);
-        const pageNum = side === "left" ? spread.left : spread.right;
-        if (!pageNum) return;
-
-        const rect = el(slotId).getBoundingClientRect();
-        const x = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
-        const y = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
-
-        state.pendingPin = { page: pageNum, x, y };
-        setPinMode(false);
-        el("pin-coords-hint").classList.remove("hidden");
-        el("pin-coords-hint").textContent = `Pinning on Page ${pageNum} (${x}%, ${y}%)`;
-        toggleNotesPanel(true);
-        setTimeout(() => el("note-text").focus(), 50);
-      });
-    });
-
     el("page-input").addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         const val = parseInt(e.target.value, 10);
@@ -1932,7 +1707,6 @@
       else if (e.key === "Home") jumpToPage(1);
       else if (e.key === "End" && state.book) jumpToPage(state.book.page_count);
       else if (e.key === "Escape") {
-        setPinMode(false);
         document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
         if (state.zoom > 1) resetZoom();
       }
@@ -1947,19 +1721,6 @@
       el("btn-search").classList.remove("active");
     });
 
-    el("btn-notes").addEventListener("click", () => toggleNotesPanel());
-    el("btn-add-note-pill").addEventListener("click", () => {
-      state.pendingPin = null;
-      el("pin-coords-hint").classList.add("hidden");
-      toggleNotesPanel(true);
-      setTimeout(() => el("note-text").focus(), 50);
-    });
-    el("close-right-sidebar").addEventListener("click", () => toggleNotesPanel(false));
-    el("btn-export-annotated").addEventListener("click", () => {
-      if (state.book) {
-        window.location.href = `/api/books/${state.book.id}/export-annotated-pdf`;
-      }
-    });
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) pollSession();
     });
@@ -2010,43 +1771,6 @@
       });
     });
 
-    el("note-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!state.book) return;
-      const text = el("note-text").value.trim();
-      const page = parseInt(el("note-page-select").value, 10) || state.currentPage;
-      const author = el("note-author-select").value || state.readerName;
-      if (!text) return;
-
-      const payload = {
-        page,
-        author,
-        text,
-        x: state.pendingPin && state.pendingPin.page === page ? state.pendingPin.x : null,
-        y: state.pendingPin && state.pendingPin.page === page ? state.pendingPin.y : null,
-      };
-      try {
-        const res = await fetch(`/api/books/${state.book.id}/notes`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          state.book.notes = data.notes;
-          state.pendingPin = null;
-          el("pin-coords-hint").classList.add("hidden");
-          el("note-text").value = "";
-          renderNotes();
-        } else {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || "Failed to save note", true);
-        }
-      } catch {
-        showToast("Network error saving note", true);
-      }
-    });
-
     el("btn-sound").addEventListener("click", () => {
       state.soundEnabled = !state.soundEnabled;
       el("icon-sound-on").classList.toggle("hidden", !state.soundEnabled);
@@ -2057,7 +1781,7 @@
     el("btn-zoom").addEventListener("click", cycleZoom);
     el("btn-zoom-reset").addEventListener("click", resetZoom);
     el("book-container").addEventListener("dblclick", (e) => {
-      if (e.target.closest(".click-zone") || state.pinMode) return;
+      if (e.target.closest(".click-zone")) return;
       cycleZoom();
     });
 

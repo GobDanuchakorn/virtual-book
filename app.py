@@ -60,15 +60,6 @@ def _save_json(path: Path, data) -> None:
     os.replace(tmp_path, path)
 
 
-PHI_PATTERN = re.compile(
-    r"(\b(HN|MRN)\s*[:#-]?\s*\d{5,10}\b"
-    r"|\bDOB\s*[:#-]?\s*\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b"
-    r"|\b\d{1}-?\d{4}-?\d{5}-?\d{2}-?\d{1}\b"
-    r"|เลขประจำตัวผู้ป่วย|เลขบัตรประชาชน|ชื่อ-สกุล)",
-    re.IGNORECASE,
-)
-
-
 def _write_audit_log(audit_path: Path, action: str, book_id: str, actor: str = "system", **extra) -> None:
     try:
         entry = {
@@ -100,11 +91,9 @@ def _book_payload(book_dir: Path) -> dict | None:
         }
         for i in range(1, page_count + 1)
     ]
-    notes = _load_json(book_dir / "notes.json", [])
     return {
         **meta,
         "pages": pages,
-        "notes": notes,
         "download_url": f"/api/books/{book_id}/download",
     }
 
@@ -122,18 +111,10 @@ def create_app(books_dir: Path | None = None) -> Flask:
     target_books_dir.mkdir(parents=True, exist_ok=True)
     seed_demo_book(target_books_dir)
 
-    # Thread-safe per-book locks & isolated co-reading presence: { (book_id, room_id): { reader: { page, updated_at, ts } } }
+    # Isolated co-reading presence: { (book_id, room_id): { reader: { page, updated_at, ts } } }
     co_reading_sessions: dict[tuple[str, str], dict[str, dict]] = {}
     sessions_lock = threading.Lock()
-    book_locks: dict[str, threading.Lock] = {}
-    book_locks_guard = threading.Lock()
     audit_log_path = target_books_dir.parent / "audit.log"
-
-    def get_book_lock(book_id: str) -> threading.Lock:
-        with book_locks_guard:
-            if book_id not in book_locks:
-                book_locks[book_id] = threading.Lock()
-            return book_locks[book_id]
 
     @app.after_request
     def apply_security_headers(resp):
@@ -273,7 +254,6 @@ def create_app(books_dir: Path | None = None) -> Flask:
         }
         _save_json(book_dir / "meta.json", meta)
         _save_json(book_dir / "text.json", text_records)
-        _save_json(book_dir / "notes.json", [])
         _write_audit_log(audit_log_path, "upload_pdf", book_id, pages=page_count)
 
         return jsonify(_book_payload(book_dir)), 201
@@ -328,7 +308,6 @@ def create_app(books_dir: Path | None = None) -> Flask:
         }
         _save_json(book_dir / "meta.json", meta)
         _save_json(book_dir / "text.json", text_records)
-        _save_json(book_dir / "notes.json", [])
 
         return jsonify(_book_payload(book_dir)), 201
 
@@ -371,94 +350,6 @@ def create_app(books_dir: Path | None = None) -> Flask:
                 results.append({"page": rec["page"], "snippet": snippet})
         return jsonify({"query": query, "results": results})
 
-    @app.post("/api/books/<raw_id>/notes")
-    def add_note(raw_id: str):
-        book_id = _safe_book_id(raw_id)
-        if not book_id:
-            return jsonify({"error": "Invalid book ID"}), 400
-        book_dir = target_books_dir / book_id
-        if not book_dir.exists():
-            return jsonify({"error": "Book not found"}), 404
-
-        body = request.get_json(silent=True) or {}
-        text = (body.get("text") or "").strip()
-        try:
-            page = max(1, int(body.get("page") or 1))
-        except (TypeError, ValueError):
-            return jsonify({"error": "Invalid page number"}), 400
-        author = (body.get("author") or "Reader").strip()[:40] or "Reader"
-        color = (body.get("color") or ("hermes" if author.lower().startswith("hermes") else "amber")).strip()
-        x = body.get("x")
-        y = body.get("y")
-        if not text:
-            return jsonify({"error": "Note text is required"}), 400
-        if PHI_PATTERN.search(text) and not body.get("confirm_phi"):
-            return jsonify({
-                "error": "Possible patient identifier (HN/MRN/DOB/Thai ID) detected in note. Remove PHI before saving."
-            }), 422
-
-        try:
-            fx = round(max(0.0, min(100.0, float(x))), 2) if x is not None else None
-            fy = round(max(0.0, min(100.0, float(y))), 2) if y is not None else None
-        except (TypeError, ValueError):
-            return jsonify({"error": "Invalid pin coordinates"}), 400
-
-        notes_path = book_dir / "notes.json"
-        with get_book_lock(book_id):
-            notes = _load_json(notes_path, [])
-            note = {
-                "id": f"note-{uuid.uuid4().hex[:8]}",
-                "page": page,
-                "author": author,
-                "text": text,
-                "color": color,
-                "x": fx,
-                "y": fy,
-                "replies": [],
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-            notes.append(note)
-            _save_json(notes_path, notes)
-        _write_audit_log(audit_log_path, "add_note", book_id, actor=author, page=page)
-        return jsonify({"note": note, "notes": notes}), 201
-
-    @app.post("/api/books/<raw_id>/notes/<note_id>/replies")
-    def add_note_reply(raw_id: str, note_id: str):
-        book_id = _safe_book_id(raw_id)
-        if not book_id:
-            return jsonify({"error": "Invalid book ID"}), 400
-        book_dir = target_books_dir / book_id
-        notes_path = book_dir / "notes.json"
-        if not notes_path.exists():
-            return jsonify({"error": "Notes not found"}), 404
-
-        body = request.get_json(silent=True) or {}
-        text = (body.get("text") or "").strip()
-        author = (body.get("author") or "Reader").strip()[:40] or "Reader"
-        if not text:
-            return jsonify({"error": "Reply text is required"}), 400
-        if PHI_PATTERN.search(text) and not body.get("confirm_phi"):
-            return jsonify({
-                "error": "Possible patient identifier detected in reply. Remove PHI before saving."
-            }), 422
-
-        with get_book_lock(book_id):
-            notes = _load_json(notes_path, [])
-            target_note = next((n for n in notes if n.get("id") == note_id), None)
-            if not target_note:
-                return jsonify({"error": "Note not found"}), 404
-
-            reply = {
-                "id": f"rep-{uuid.uuid4().hex[:8]}",
-                "author": author,
-                "text": text,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-            target_note.setdefault("replies", []).append(reply)
-            _save_json(notes_path, notes)
-        _write_audit_log(audit_log_path, "add_reply", book_id, actor=author, note_id=note_id)
-        return jsonify({"reply": reply, "notes": notes}), 201
-
     @app.get("/api/books/<raw_id>/session")
     def get_session(raw_id: str):
         book_id = _safe_book_id(raw_id)
@@ -478,9 +369,7 @@ def create_app(books_dir: Path | None = None) -> Flask:
                 if now_ts - info.get("ts", 0) <= 90
             }
             co_reading_sessions[(book_id, room_id)] = active
-        with get_book_lock(book_id):
-            notes = _load_json(book_dir / "notes.json", [])
-        return jsonify({"readers": active, "notes": notes, "room": room_id})
+        return jsonify({"readers": active, "room": room_id})
 
     @app.post("/api/books/<raw_id>/session")
     def update_session(raw_id: str):
@@ -506,86 +395,6 @@ def create_app(books_dir: Path | None = None) -> Flask:
             snapshot = dict(bucket)
         return jsonify({"ok": True, "readers": snapshot, "room": room_id})
 
-
-    @app.delete("/api/books/<raw_id>/notes/<note_id>")
-    def delete_note(raw_id: str, note_id: str):
-        book_id = _safe_book_id(raw_id)
-        if not book_id:
-            return jsonify({"error": "Invalid book ID"}), 400
-        book_dir = target_books_dir / book_id
-        notes_path = book_dir / "notes.json"
-        if not notes_path.exists():
-            return jsonify({"error": "Notes not found"}), 404
-
-        with get_book_lock(book_id):
-            notes = _load_json(notes_path, [])
-            updated = [n for n in notes if n.get("id") != note_id]
-            _save_json(notes_path, updated)
-        _write_audit_log(audit_log_path, "delete_note", book_id, note_id=note_id)
-        return jsonify({"notes": updated})
-
-    @app.get("/api/books/<raw_id>/export-annotated-pdf")
-    def export_annotated_pdf(raw_id: str):
-        book_id = _safe_book_id(raw_id)
-        if not book_id:
-            return jsonify({"error": "Invalid book ID"}), 400
-        book_dir = target_books_dir / book_id
-        if not book_dir.exists():
-            return jsonify({"error": "Book not found"}), 404
-
-        meta = _load_json(book_dir / "meta.json", {})
-        notes = _load_json(book_dir / "notes.json", [])
-        safe_title = re.sub(r"[^a-zA-Z0-9._ -]", "_", meta.get("title", book_id)).strip() or book_id
-
-        pdf_path = book_dir / "source.pdf"
-        if pdf_path.exists():
-            doc = fitz.open(pdf_path)
-        else:
-            doc = fitz.open()
-            for page_file in sorted((book_dir / "pages").glob("*.webp")):
-                with Image.open(page_file) as im:
-                    png_buf = io.BytesIO()
-                    im.save(png_buf, format="PNG")
-                    w_pt, h_pt = im.width * 0.5, im.height * 0.5
-                page = doc.new_page(width=w_pt, height=h_pt)
-                page.insert_image(page.rect, stream=png_buf.getvalue())
-
-        for idx, note in enumerate(notes, start=1):
-            p_num = int(note.get("page") or 1)
-            if p_num < 1 or p_num > doc.page_count:
-                continue
-            page = doc[p_num - 1]
-            rect = page.rect
-            x_pct = float(note["x"]) if note.get("x") is not None else 86.0
-            y_pct = float(note["y"]) if note.get("y") is not None else min(88.0, 14.0 + idx * 8.0)
-            px = rect.width * (x_pct / 100.0)
-            py = rect.height * (y_pct / 100.0)
-
-            author = note.get("author") or "Reader"
-            is_hermes = author.lower().startswith("hermes") or "ai" in author.lower()
-            fill_rgb = (0.48, 0.23, 0.93) if is_hermes else (0.77, 0.61, 0.15)
-
-            # Draw visible numbered pin badge on the PDF page
-            page.draw_circle(fitz.Point(px, py), 11, color=(1, 1, 1), fill=fill_rgb, width=1.5)
-            page.insert_text(fitz.Point(px - (4 if idx < 10 else 7), py + 4), str(idx), fontsize=10, color=(1, 1, 1))
-
-            # Embed interactive PDF sticky note annotation with threaded replies
-            lines = [f"#{idx} [{author}]: {note.get('text', '')}"]
-            for rep in note.get("replies", []):
-                lines.append(f"  ↳ {rep.get('author', 'Reader')}: {rep.get('text', '')}")
-            annot = page.add_text_annot(fitz.Point(px + 12, py - 12), "\n".join(lines), icon="Note")
-            annot.set_info(title=author)
-            annot.update()
-
-        out_buf = io.BytesIO(doc.tobytes(deflate=True))
-        doc.close()
-        out_buf.seek(0)
-        return send_file(
-            out_buf,
-            mimetype="application/pdf",
-            as_attachment=True,
-            download_name=f"{safe_title}-Annotated.pdf",
-        )
 
     @app.get("/api/books/<raw_id>/download")
     def download_book(raw_id: str):

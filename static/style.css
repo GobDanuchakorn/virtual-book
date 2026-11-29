@@ -228,23 +228,6 @@ html, body {
   stroke-linejoin: round;
 }
 
-.badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  min-width: 15px;
-  height: 15px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 4px;
-}
-
 /* Workspace */
 .workspace {
   position: relative;
@@ -263,11 +246,6 @@ html, body {
   flex-direction: column;
   z-index: 20;
   flex-shrink: 0;
-}
-
-.sidebar-right {
-  border-right: none;
-  border-left: 1px solid var(--border-color);
 }
 
 .sidebar-header {
@@ -410,72 +388,6 @@ html, body {
 .search-hit-snippet {
   font-size: 12px;
   color: var(--text-main);
-  line-height: 1.4;
-}
-
-/* Notes */
-.note-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
-  margin-bottom: 12px;
-}
-
-.note-form-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-}
-
-.note-form select,
-.note-form textarea {
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 7px 9px;
-  font-family: inherit;
-  font-size: 13px;
-}
-
-.notes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.note-card {
-  background: #fef9c3;
-  border: 1px solid #fde047;
-  border-radius: 8px;
-  padding: 10px;
-  cursor: pointer;
-}
-
-.note-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #854d0e;
-}
-
-.note-delete {
-  border: none;
-  background: transparent;
-  color: #854d0e;
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-}
-
-.note-card-body {
-  font-size: 13px;
-  color: #422006;
-  white-space: pre-wrap;
   line-height: 1.4;
 }
 
@@ -961,10 +873,7 @@ html, body {
     left: 0;
     box-shadow: 4px 0 20px rgba(0, 0, 0, 0.18);
   }
-  .sidebar-right {
-    left: auto;
-    right: 0;
-  }
+  
 }
 
 @media print {
@@ -1090,124 +999,10 @@ html, body {
   pointer-events: none;
 }
 
-/* On-Page Collaborative Pins */
-.pins-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 7;
-  pointer-events: none;
-}
-
-.page-slot.pin-placing {
-  cursor: crosshair !important;
-}
-
-.page-slot.pin-placing .pins-layer {
-  pointer-events: auto;
-}
-
-.page-pin {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  width: 24px;
-  height: 24px;
-  border-radius: 50% 50% 50% 0;
-  transform-origin: bottom center;
-  rotate: -45deg;
-  background: #0284c7;
-  border: 2px solid #ffffff;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.3);
-  cursor: pointer;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-  transition: transform 0.15s;
-}
-
-.page-pin span {
-  rotate: 45deg;
-}
-
-.page-pin.hermes {
-  background: #7c3aed;
-}
-
-.page-pin:hover {
-  transform: translate(-50%, -100%) scale(1.15);
-}
-
 .pill-btn.active {
   background: #0284c7;
   color: #ffffff;
   border-color: #0284c7;
-}
-
-/* Collaborative Note Cards & Threads */
-.note-card.hermes {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-}
-
-.note-card.hermes .note-card-head {
-  color: #5b21b6;
-}
-
-.note-author-tag {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(2, 132, 199, 0.14);
-  color: #0369a1;
-  font-size: 10px;
-  margin-right: 6px;
-}
-
-.note-card.hermes .note-author-tag {
-  background: rgba(124, 58, 237, 0.15);
-  color: #5b21b6;
-}
-
-.note-replies {
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(0, 0, 0, 0.12);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.note-reply-item {
-  font-size: 12px;
-  line-height: 1.35;
-  color: #334155;
-}
-
-.note-reply-form {
-  display: flex;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.note-reply-form input {
-  flex: 1;
-  padding: 4px 7px;
-  font-size: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
-}
-
-.note-reply-form button {
-  padding: 4px 8px;
-  font-size: 11px;
-  border: none;
-  border-radius: 4px;
-  background: #0f172a;
-  color: #ffffff;
-  cursor: pointer;
 }
 
 .sync-toggle {
@@ -1244,31 +1039,6 @@ html, body {
   z-index: 12;
   background: radial-gradient(circle at center, rgba(15, 23, 42, 0.18), transparent 70%);
   transition: opacity 0.2s ease;
-}
-
-
-.btn-chip {
-  flex: 1;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid #c4b5fd;
-  background: #ffffff;
-  color: #4c1d95;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.btn-chip:hover:not(:disabled) {
-  background: #7c3aed;
-  color: #ffffff;
-  border-color: #7c3aed;
-}
-
-.btn-chip:disabled {
-  opacity: 0.5;
-  cursor: wait;
 }
 
 /* --- Bespoke Luxury Lounge & Gilded Edition Styling --- */
@@ -1392,7 +1162,6 @@ html, body {
   color: #f3e9d2;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
-
 
 /* Real-Time Conical Paper-Fold Canvas Overlay */
 .fold-canvas {
@@ -1600,7 +1369,6 @@ html, body {
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
-
 .book-cover-frame.is-folding .page-slot,
 .book-cover-frame.is-folding .book-spine,
 .book-cover-frame.is-folding .paper-stack {
@@ -1733,11 +1501,7 @@ html, body {
     z-index: 40;
   }
 
-  .sidebar-right {
-    left: auto;
-    right: 0;
-    box-shadow: -8px 0 30px rgba(15, 23, 42, 0.22);
-  }
+  
 
   .modal-card {
     max-width: 95vw;
@@ -2164,7 +1928,6 @@ button, input, select, textarea {
   color: var(--accent);
 }
 
-
 /* Zoom HUD */
 .zoom-hud {
   position: absolute;
@@ -2227,7 +1990,6 @@ button, input, select, textarea {
 .modal-header {
   border-bottom-color: var(--line);
 }
-
 
 /* Mobile Bottom Sheet Sidebars & 44px Targets */
 @media (max-width: 767px) {
@@ -2488,10 +2250,10 @@ button, input, select, textarea {
   }
 }
 
-/* Single-page mode: keep the page above the dock (scrubber + note pills) */
+/* Single-page mode: keep the page above the dock (page scrubber) */
 @media (max-width: 820px) {
   :root {
-    --dock-room: 120px;
+    --dock-room: 84px;
   }
   .stage {
     padding-bottom: 8px;
@@ -2511,7 +2273,7 @@ button, input, select, textarea {
   }
 }
 
-/* Short landscape (phones on their side): one-row dock, icon-only pills */
+/* Short landscape (phones on their side): one-row dock */
 @media (orientation: landscape) and (max-height: 500px) {
   :root {
     --toolbar-h: 44px;
@@ -2524,12 +2286,6 @@ button, input, select, textarea {
   .stage-footer {
     flex-wrap: nowrap;
     flex-shrink: 0;
-  }
-  .stage-footer .pill-btn span {
-    display: none;
-  }
-  .stage-footer .pill-btn {
-    padding: 10px;
   }
   .stage {
     padding-bottom: 8px;
